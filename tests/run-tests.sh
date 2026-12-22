@@ -12,6 +12,7 @@ repo_root=$(CDPATH= cd -- "$tests_dir/.." && pwd)
 node "$tests_dir/test-terminal-clipboard.js"
 node --test "$tests_dir/test-workbench-ui.js"
 node --test "$tests_dir/test-viewport-fit.js"
+node --test "$tests_dir/test-terminal-text-size.js"
 node --test "$tests_dir/test-app-migration.js"
 node --test "$tests_dir/test-auto-continue.js"
 node --test "$tests_dir/test-ingress-guard.js"

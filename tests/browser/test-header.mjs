@@ -22,6 +22,8 @@ function measure() {
     };
 }
 
+const withTime = (on) => ({ enabled: on, scheduled: on ? [{ at: '2026-12-23T23:58:00Z' }] : [] });
+
 // One server per engine: they run at the same time, each with its own version.
 await withEngines(playwright, async (browser, engine) => {
     const panel = await startPanel();
@@ -32,6 +34,8 @@ await withEngines(playwright, async (browser, engine) => {
             ['', ' (local build)', 'sans-serif']]) {
             panel.answers.config.version = shown;
             for (const width of [320, 360, 390, 700, 701, 760, 820, 1280]) {
+                // With a time ("15:01") the auto-continue button is wider on phones.
+                panel.answers.autoContinue = withTime(width <= 390);
                 for (const withLink of [false, true]) {
                     const at = `${engine} ${width}px, version '${shown}', ${font}, link button ${withLink}`;
                     await page.setViewportSize({ width, height: 700 });
@@ -43,7 +47,7 @@ await withEngines(playwright, async (browser, engine) => {
                     await page.evaluate(on => { document.getElementById('link-btn').style.display = on ? '' : 'none'; }, withLink);
                     const got = await page.evaluate(measure);
                     assert.equal(got.text, `Claude Workbench${label} - Voice & image support`, at);
-                    assert.equal(got.buttons, withLink ? 5 : 4, at);
+                    assert.equal(got.buttons, withLink ? 6 : 5, at);
                     assert.equal(got.outside, 0, `${at}: button outside the screen`);
                     assert.ok(got.overflow <= 0, `${at}: ${got.overflow}px too wide`);
                     assert.ok(got.height <= 52, `${at}: header is ${got.height}px high`);
