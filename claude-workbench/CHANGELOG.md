@@ -1,5 +1,53 @@
 # Changelog
 
+## 3.6.8
+
+### 🐛 Bug Fix - The iPhone keyboard no longer covers prompt and key bar
+- **In Home Assistant the prompt and the key bar slid behind the on-screen
+  keyboard until you typed something.** iOS tells only the outer window about
+  the keyboard, and the panel is a frame inside it. The panel now follows the
+  outer window too and ends right above the keyboard.
+- Zooming in with two fingers does not resize the terminal.
+- Thanks to **Neil Sleightholm** (nsleigh, ESJavadex/claude-code-ha#50,
+  ESJavadex/claude-code-ha@b9c5b420) and **owine**
+  (owine/claude-terminal-home-assistant#434); the code before it came from
+  **PeterLinuxOSS** (ESJavadex/claude-code-ha@2c3c0551). Added here: telling a
+  zoom from a keyboard, and no gap for the home bar above the keyboard.
+
+### ✨ New Feature - Text size of the terminal
+- **The new button Aa in the header opens A− / size / A+**, from 8 to 32
+  pixels. Tapping the size goes back to 13. Every browser keeps its own size, so
+  a phone and a large screen can differ, and Home Assistant itself stays as it is.
+- On a phone the keyboard stays open or closed, as it was.
+- Below 800 pixels the header's buttons sit closer together to make room.
+- Thanks to **Thomas Maimann Andersen** (Acoon, ESJavadex/claude-code-ha#102,
+  ESJavadex/claude-code-ha@a8284cbc, ESJavadex/claude-code-ha@b6ab4363), **Neil
+  Sleightholm** (nsleigh), who proposed the single button there, and **owine**
+  (owine/claude-terminal-home-assistant#662).
+
+### 🛠️ Improvement - The session picker fits a phone
+- **Below 64 columns the picker shows a short form without the frame**, which
+  used to wrap into a broken picture. The numbers are the same. It is drawn
+  again when you turn the phone or resize the window, and what you have typed so
+  far stays.
+- On wide screens the frame now closes on the right, and option 4 shows 🔧,
+  because the gear is one cell wide in some terminals and two in others.
+- The GitHub login's lines are shorter, so they fit as well.
+- Thanks to **Neil Sleightholm** (nsleigh, ESJavadex/claude-code-ha#85,
+  ESJavadex/claude-code-ha@4a86152d). Added here: the typed choice stays visible.
+
+### 🐛 Bug Fix - The login helper no longer offers two ways that cannot work
+- **Typing the login code there, or reading it from `/config/auth-code.txt`,
+  never logged anyone in.** A code only works in the Claude that showed its link.
+  The helper started a new one, where the code became the first message of the
+  conversation.
+- The helper now shows how to open the link and paste the code, then starts
+  Claude. **Its numbers changed:** 1 starts Claude, 2 goes back.
+- If `/config/auth-code.txt` still exists, the helper says so and how to delete
+  it. The app does not delete it.
+- Thanks to **owine** (owine/claude-terminal-home-assistant#703,
+  owine/claude-terminal-home-assistant#707), who found and measured this.
+
 ## 3.6.7
 
 ### ✨ New Feature - Claude's login link as a Home Assistant notification
