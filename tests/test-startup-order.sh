@@ -42,6 +42,15 @@ done
 [ "$(line_of setup_persistent_claude)" -lt "$(line_of run_health_check)" ] || \
     fail "the health check must run after setup_persistent_claude, on the Claude the session uses"
 
+# The old-Claude check compares with the Claude the session uses, and may take
+# up to two time limits: after setup_persistent_claude, so after the panel; the
+# health check then tests what `claude` in the terminal starts.
+[ -n "$(line_of relink_stale_native_claude)" ] || fail "main() does not call relink_stale_native_claude"
+[ "$(line_of setup_persistent_claude)" -lt "$(line_of relink_stale_native_claude)" ] || \
+    fail "relink_stale_native_claude must run after setup_persistent_claude"
+[ "$(line_of relink_stale_native_claude)" -lt "$(line_of run_health_check)" ] || \
+    fail "relink_stale_native_claude must run before the health check"
+
 # Alpine release change: stale library copies leave LD_LIBRARY_PATH before
 # node (the image service) starts; the warning about the rest comes after the
 # package installs, which refresh the copies of the configured packages.

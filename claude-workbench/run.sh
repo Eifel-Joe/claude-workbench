@@ -808,6 +808,92 @@ setup_persistent_claude() {
     fi
 }
 
+# Version a claude program reports, e.g. 2.1.316; nothing if it is missing,
+# fails, reports none or takes longer than the time limit. The output goes to a
+# file: BusyBox timeout ends only the program itself, and a child it leaves
+# behind would keep "$(...)" waiting.
+claude_version_of() {
+    local out
+    [ -x "$1" ] || return 0
+    out=$(mktemp) || return 0
+    if run_with_timeout "${CLAUDE_VERSION_TIMEOUT:-15}" "Version check of $1" \
+            "$1" --version < /dev/null > "$out" 2>/dev/null; then
+        sed -n -E 's/^[^0-9]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' "$out" | sed -n 1p
+    fi
+    rm -f "$out"
+}
+
+# Point `claude` in the terminal at the app's Claude if an old `claude update`
+# still stands in its way (p25).
+#
+# Root cause: `claude update` installs into /data/home and links
+# /data/home/.local/bin/claude to it. That folder comes before /usr/local/bin
+# in the terminal, and init_environment keeps a link that leads somewhere, so
+# `claude` typed there stayed at that version through every app update.
+# setup_persistent_claude overwrites the link, but only with the persistent
+# Claude switched on and working; switched off again, the link it left behind
+# still leads to /data/npm.
+#
+# Fix: compare with $CLAUDE_BIN_LINK, which the automatic start and the session
+# menu run. Newer stays: the user updated on purpose. Older or broken is
+# replaced by a link to $CLAUDE_BIN_LINK.
+#
+# Rejected: deleting the old program (about 250 MB). On a slow device the time
+# limit can hit a working Claude, and without a network it could not be brought
+# back; the log names the file instead. Rejected too: checking in
+# init_environment as in the original, which holds back the panel.
+#
+# Idea: ESJavadex/claude-code-ha@32fdd07d. tests/test-native-claude.sh.
+# Always returns 0: a failed check must not end the start.
+relink_stale_native_claude() {
+    local reference="${CLAUDE_BIN_LINK:-/usr/local/bin/claude}"
+    local link="${CLAUDE_NATIVE_BIN_LINK:-/data/home/.local/bin/claude}"
+    local persistent_root="${PERSISTENT_CLAUDE_ROOT:-/data/npm}"
+    local target file reference_file link_version='' reference_version='' newest found
+
+    # A real file was put there on purpose.
+    [ -L "$link" ] || return 0
+    target=$(readlink "$link") || return 0
+    file=$(readlink -f "$link") || file=''
+    reference_file=$(readlink -f "$reference") || reference_file=''
+    [ -n "$reference_file" ] && [ -e "$reference_file" ] || return 0
+    # The normal case, without starting anything.
+    [ "$file" != "$reference_file" ] || return 0
+
+    # Without x86-64-v2 every claude hangs (cpu-check.sh); nothing to compare.
+    if command -v claude_cpu_missing_flags > /dev/null 2>&1 && [ -n "$(claude_cpu_missing_flags)" ]; then
+        return 0
+    fi
+
+    case "$target" in
+        "$persistent_root"/*)
+            found="the persistent Claude, which is not in use"
+            ;;
+        *)
+            reference_version=$(claude_version_of "$reference") || reference_version=''
+            [ -n "$reference_version" ] || return 0
+            link_version=$(claude_version_of "$link") || link_version=''
+            if [ -n "$link_version" ]; then
+                newest=$(printf '%s\n' "$link_version" "$reference_version" | sort -V | tail -n 1) || return 0
+                [ "$newest" != "$link_version" ] || return 0
+                found="the older version $link_version"
+            else
+                found="a version that does not start"
+            fi
+            ;;
+    esac
+
+    if ln -sfn "$reference" "$link"; then
+        bashio::log.info "claude in the terminal led to $found ($target); it now starts the app's Claude${reference_version:+ $reference_version}"
+        if [ -n "$link_version" ]; then
+            bashio::log.info "  - The old file stays and can be deleted: $file"
+        fi
+    else
+        bashio::log.warning "claude in the terminal leads to $found ($target), but $link could not be changed"
+    fi
+    return 0
+}
+
 # An offer to take over Claude data from an older app installed alongside waits for the
 # terminal (detect_app_migration writes it, with_migration_dialog shows it).
 # Undecided counts as pending too (n33): while the check could not decide
@@ -1693,6 +1779,7 @@ main() {
 
     setup_tmux
     setup_persistent_claude
+    relink_stale_native_claude
 
     # Diagnostics (especially helpful for VirtualBox issues); they only log.
     # After setup_persistent_claude, so `claude --version` tests the binary
