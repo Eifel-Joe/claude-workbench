@@ -6,12 +6,14 @@
 // bashio 0.19.0 in the image meets missing options - n21), Home Assistant
 // states for the status line (p18) and the Supervisor parts it reads. Every
 // request is logged with whether it carried the token (FAKE_LOG); a request
-// without the token gets 401.
+// without the token gets 401. The notifications the app posts and removes (p23)
+// go to FAKE_NOTIFICATIONS, one {service, body} per line.
 const fs = require('node:fs');
 const http = require('node:http');
 
 const TOKEN = process.env.FAKE_TOKEN || 'ci-token';
 const LOG = process.env.FAKE_LOG || '/tmp/requests.log';
+const NOTIFICATIONS = process.env.FAKE_NOTIFICATIONS || '/tmp/notifications.jsonl';
 const options = JSON.parse(process.env.FAKE_OPTIONS || '{}');
 
 const ok = (data) => JSON.stringify({ result: 'ok', data });
@@ -46,6 +48,17 @@ http.createServer((req, res) => {
   if (!authorized) {
     res.writeHead(401);
     res.end(JSON.stringify({ result: 'error', message: 'unauthorized' }));
+    return;
+  }
+  const service = /^\/core\/api\/services\/persistent_notification\/(create|dismiss)$/.exec(path);
+  if (service && req.method === 'POST') {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      fs.appendFileSync(NOTIFICATIONS, `${JSON.stringify({ service: service[1], body: JSON.parse(body) })}\n`);
+      res.writeHead(200);
+      res.end('[]');
+    });
     return;
   }
   const route = routes[path];

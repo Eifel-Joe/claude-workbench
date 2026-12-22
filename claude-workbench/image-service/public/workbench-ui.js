@@ -189,7 +189,13 @@
         return true;
     }
 
+    // What follows "Claude Workbench" in the panel header.
+    function versionLabel(version) {
+        return version ? ' ' + version : ' (local build)';
+    }
+
     return {
+        versionLabel: versionLabel,
         isShiftEnter: isShiftEnter,
         installShiftEnter: installShiftEnter,
         autoContinueLabel: autoContinueLabel,

@@ -164,7 +164,8 @@ machine over SSH; the app turns that off (`get-clipboard off`).
 - When enabled, the app will look for a Claude Code install in `/data/npm/` and use it instead of the version baked into the image
 - Together with startup updates this keeps Claude Code current, which is what makes new models (e.g. Opus 5.5, Fable) available
 - Set it to `false` to stay on the version baked into the image
-- `claude` typed in the terminal starts the same version: on start, the app replaces an older or broken one that an earlier `claude update` left in `/data/home/.local/bin`. A newer one stays. The old program file is not deleted; the log names it, and you can remove it to save about 250 MB, also in every backup
+- If `/data/npm/` is empty, the app installs Claude Code there on the next start, also with `auto_update_claude_on_start: false`. Without a network the version from the image runs, and the next start tries again
+- `claude` typed in the terminal starts the same version: on start, the app replaces an older or broken one that an earlier `claude update` left in `/data/home/.local/bin`. A newer one stays. The old program file is not deleted; the log names it, and you can remove it to save about 250 MB of disk space
 
 ### Optional Startup Updates
 - **Default**: `auto_update_claude_on_start: true`
@@ -191,6 +192,25 @@ machine over SSH; the app turns that off (`get-clipboard off`).
   "rate limit reached" mid-line does not trigger it
 - Claude then works on unattended - with `dangerously_skip_permissions` it
   also runs commands without asking
+
+### Claude's Login Link as a Notification
+- **Default**: `login_notification: true`
+- While Claude waits for a login, the app posts its login link as a Home
+  Assistant notification (the bell in the sidebar, also in the Companion app;
+  not a push message).
+  Open the link, sign in, and paste the code it shows into the terminal. This
+  also works for `/login` while you are still logged in
+- The notification goes away once the login is saved, when you cancel it or
+  leave Claude, and when the app starts. If you stop the app while it is up, it
+  stays until the next start; the link no longer works then. A restart of Home
+  Assistant removes it, and it does not come back for the same link
+- Every signed-in Home Assistant user sees it. The link gives no access to your
+  Claude account: it opens the login page, and its code only works in the
+  terminal that is waiting for it. Set the option to `false` if you do not want
+  it
+- Only a link that was read completely is posted. If none comes, for example
+  because the window is very small, use **🔗 Copy link** in the panel header
+- The log says that a link was posted or removed, never the link itself
 
 ### Home Assistant Status Line
 - **Default**: `statusline: []` (on, default layout)
@@ -271,19 +291,24 @@ use_persistent_claude: true
 auto_update_claude_on_start: true
 image_retention_days: 30
 auto_continue: false
+login_notification: true
 home_assistant_plugin: true
 statusline: []
 ```
 
 Your OAuth credentials are stored in the app's private `/data` (under `/data/home/.claude`), not in `/config`, and persist across app updates and restarts, so you won't need to log in again. Credentials an older release left in `/config/claude-config` are copied into `/data` once on start; you can delete that folder afterwards.
 
-If you enable `use_persistent_claude`, install the persistent Claude Code version once from a shell inside the app:
+## Backups
 
-```bash
-NPM_CONFIG_PREFIX=/data/npm npm install -g @anthropic-ai/claude-code@latest --prefer-online
-```
+A Home Assistant backup of the app holds everything that belongs to you: the Claude and GitHub logins, history, settings, skills, plugins, packages from `persist-install`, pasted images and the app options. It also holds the app's own image, because Home Assistant builds the app on your device.
 
-After that, restarts will continue using the persistent version automatically.
+Left out is what can be downloaded again:
+
+- the persistent Claude Code in `/data/npm` (about 240 MB). Other npm programs you installed there yourself are left out too
+- versions an earlier `claude update` left in `.local/share/claude/versions`
+- caches (`/data/.cache`, `~/.claude/cache`)
+
+After a restore, the first start installs Claude Code again. Until that works, for example without a network, the Claude Code from the image runs.
 
 ## Usage
 

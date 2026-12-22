@@ -1,5 +1,35 @@
 # Sitzungsstand
 
+## 2026-12-22 (26) — 3.6.7 Version im Kopf, Login-Benachrichtigung, kleinere Backups (p22, p23, p09)
+
+### Stand
+- Spec `docs/specs/2026-12-22-round-3.6.7-design.md`, Plan `docs/plans/2026-12-22-round-3.6.7.md`,
+  Branch `feat/round-3.6.7` von `main` (`039af133`). Spec und Plan freigegeben.
+- p22 `BUILD_VERSION` → `/etc/claude-workbench-version` → `/config`. p23 `image-service/login-notifier.js`,
+  Erkennung `loginLinkOnScreen`/`isLoginLink` in `terminal-clipboard.js`, Option `login_notification`.
+  p09 `backup_exclude`, `setup_persistent_claude` installiert ein fehlendes `/data/npm`.
+- Lokal grün: alle geänderten Einzelsuiten, Kopf und Tastenleiste in Chromium und WebKit.
+  unbestätigt bis CI: `test-production-run.sh`, `test-package-names.sh` (jq fehlt lokal), Boot-Test.
+- unbestätigt: Ersparnis im fertigen Backup (auf HA-Test messen).
+
+### Verworfen
+- Watcher als Bash-Skript wie bei den Upstreams: zweite Link-Erkennung neben der im Browser.
+- Ablaufzeit aus der Anmeldedatei lesen: `stat` genügt, der Inhalt bleibt zu.
+
+### Fallen
+- „Copy link“ schnitt den kurzen Login-Link ab: Ein Rest, der mit einem Buchstaben beginnt, galt als
+  nächstes Wort. Für Login-Links gilt in `joinRows` jetzt eine eigene Regel.
+- `home/.claude/plugins/cache` ist kein Cache, sondern der Ablageort der Plugins. Nie ausschließen.
+- Python-Hilfsskripte mit `EOF` im Text nie über einen Heredoc mit derselben Marke starten: Der Rest läuft
+  als Shell-Befehl.
+
+### Nächste Schritte
+- PR, CI grün; danach Hauptsitzung: Merge, Release (`docs/release-notes-3.6.7.md`), HA-Update, Prüfung
+  nach „Check after the update“.
+
+### Empfohlene Skills
+- `task-loop`, `release-weg`.
+
 ## 2026-12-22 (25) — 3.6.6 Sicherheitsrunde (n50, p24, n52, n53, p25)
 
 ### Stand

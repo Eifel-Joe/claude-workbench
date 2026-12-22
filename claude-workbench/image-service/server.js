@@ -23,11 +23,23 @@ const crypto = require('crypto');
 const { createProxyMiddleware } = require('http-proxy-middleware');
 const { createAutoContinue } = require('./auto-continue');
 const { createIngressGuard } = require('./ingress-guard');
+const { createLoginNotifier } = require('./login-notifier');
 
 const app = express();
 const PORT = process.env.IMAGE_SERVICE_PORT || 7680;
 const TTYD_PORT = process.env.TTYD_PORT || 7681;
 const UPLOAD_DIR = process.env.UPLOAD_DIR || '/data/images';
+
+// The app version for the panel header, written by the Dockerfile. '' when it
+// is not known (local build); the page then says so.
+const APP_VERSION = (() => {
+    try {
+        const version = fs.readFileSync(process.env.APP_VERSION_FILE || '/etc/claude-workbench-version', 'utf8').trim();
+        return /^[0-9A-Za-z._+-]{1,32}$/.test(version) ? version : '';
+    } catch {
+        return '';
+    }
+})();
 
 // Ensure upload directory exists
 if (!fs.existsSync(UPLOAD_DIR)) {
@@ -88,11 +100,12 @@ app.get('/health', (req, res) => {
     res.json({ status: 'ok', uploadDir: UPLOAD_DIR });
 });
 
-// Provide ttyd port to frontend
+// Provide ttyd port and app version to frontend
 app.get('/config', (req, res) => {
     res.json({
         ttydPort: TTYD_PORT,
-        uploadDir: UPLOAD_DIR
+        uploadDir: UPLOAD_DIR,
+        version: APP_VERSION
     });
 });
 
@@ -231,4 +244,5 @@ server.listen(PORT, '0.0.0.0', () => {
     console.log(`ttyd terminal on port: ${TTYD_PORT}`);
     console.log(`Terminal proxy available at /terminal/`);
     autoContinue.start();
+    createLoginNotifier().start();
 });

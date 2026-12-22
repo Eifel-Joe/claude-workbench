@@ -226,7 +226,77 @@
         // A query cut between parameters: "?a=1&" or "...&code=".
         if (/[?&=]$/.test(url)) return 'truncated';
         if (!PLAUSIBLE_HOST.test(url)) return 'invalid';
+        // Half of Claude's login link: known by its short form's code, or by the
+        // client_id of the long one.
+        if (LOGIN_LINK_OPEN.test(url) && loginLinkState(url) === 'open' && /\?([^=]+$|.*client_id=)/.test(url)) {
+            return 'truncated';
+        }
         return null;
+    }
+
+    // Claude Code prints its login link in two forms. Long: every parameter by
+    // name, `state` last or followed by orgUUID, login_hint and login_method.
+    // Short, since 2.1.334: authorize?<code>, where the code packs client and
+    // scopes (one or two characters) and the PKCE challenge. Challenge and state
+    // are 32 bytes in base64url, always 43 characters (read in Claude Code
+    // 2.1.119), so the text itself says whether something is missing. (Short
+    // form: owine's fork, PR #614; nsleigh, ESJavadex/claude-code-ha@257938e3.)
+    var LOGIN_LINK_START = 'https://(?:claude\\.ai|claude\\.com|console\\.anthropic\\.com|' +
+        'platform\\.claude\\.com)/(?:[A-Za-z0-9_-]+/)*oauth/';
+    // Text that ends inside a login link, or with it.
+    var LOGIN_LINK_OPEN = new RegExp(LOGIN_LINK_START +
+        '(?:|a|au|aut|auth|autho|author|authori|authoriz|authorize|' +
+        'authorize\\?[A-Za-z0-9._~:/?@!$&*+,;=%-]*)$');
+    // A word that can be the rest of one, or the ellipsis of a TUI that ran out
+    // of room.
+    var LOGIN_LINK_REST = /^[A-Za-z0-9._~:\/?@!$&*+,;=%-]*…?$/;
+    var RANDOM_LENGTH = 43;
+
+    // For text LOGIN_LINK_OPEN matches: 'open' (something is missing), 'whole',
+    // 'more' (whole, with optional parameters behind it, whose end cannot be
+    // told) or 'wrong' (cannot become a login link: something was glued on).
+    function loginLinkState(text) {
+        var at = text.lastIndexOf('authorize?');
+        if (at === -1) return 'open';
+        var params = text.slice(at + 'authorize?'.length).split('&');
+        var length = params[0].length;
+        var last = params.length === 1;
+        if (params[0].indexOf('=') === -1) {
+            if (length < RANDOM_LENGTH + 1) return last ? 'open' : 'wrong';
+            if (length > RANDOM_LENGTH + 2) return 'wrong';
+            return last ? 'whole' : 'more';
+        }
+        for (var i = 0; i < params.length; i++) {
+            var random = /^(state|code_challenge)=(.*)$/.exec(params[i]);
+            if (!random) continue;
+            last = i === params.length - 1;
+            if (random[2].length > RANDOM_LENGTH) return 'wrong';
+            if (random[2].length < RANDOM_LENGTH) return last ? 'open' : 'wrong';
+            if (random[1] === 'state') return last ? 'whole' : 'more';
+        }
+        return 'open';
+    }
+
+    /**
+     * Whether url is a complete link to Claude's own login page. Decides what
+     * the app posts as a Home Assistant notification (login-notifier.js), so
+     * anything doubtful is false: other hosts, missing parameters, a code or a
+     * state that is too short or too long.
+     */
+    function isLoginLink(url) {
+        if (typeof url !== 'string' || url.search(new RegExp('^' + LOGIN_LINK_START + 'authorize\\?')) !== 0 ||
+                !LOGIN_LINK_OPEN.test(url) || urlProblem(url)) return false;
+        var state = loginLinkState(url);
+        if (state !== 'whole' && state !== 'more') return false;
+        var params = url.slice(url.indexOf('?') + 1).split('&');
+        var short = params[0].indexOf('=') === -1;
+        if (short && !/^[A-Za-z0-9_-]+$/.test(params[0])) return false;
+        if (!params.slice(short ? 1 : 0).every(function (param) {
+            return /^[A-Za-z0-9_.~-]+=./.test(param);
+        })) return false;
+        return short || ['redirect_uri', 'code_challenge', 'state'].every(function (name) {
+            return params.some(function (param) { return param.indexOf(name + '=') === 0; });
+        });
     }
 
     // Strip what a sentence or bracket put after the link, then judge it.
@@ -316,7 +386,33 @@
             var glue = null;
 
             if (join && lines.length && chunk !== '') {
-                if (previousFull || row.wrapped) {
+                var line = lines[lines.length - 1];
+                var word = chunk.split(/\s/)[0];
+                var joined = line + word.replace('…', '');
+                // Up to "authorize?" it may still become another page's link.
+                var login = LOGIN_LINK_OPEN.test(line) &&
+                    (line.indexOf('authorize?') !== -1 || LOGIN_LINK_OPEN.test(joined));
+                var before = login ? loginLinkState(line) : 'wrong';
+                if (before !== 'wrong') {
+                    // Claude's login link gets a rule of its own. Root cause:
+                    // the rules below take a rest that starts with a letter for
+                    // the next word, and the wrap column is only measured when
+                    // two rows share it. The short login link fills one row and
+                    // ends in random letters, so at 46 or 60 columns "Copy
+                    // link" copied it without its end in 4 of 5 cases, and
+                    // nothing said so. Its own length says better than any
+                    // width whether the next word belongs to it: glued on as
+                    // long as the link can still be one. Only behind optional
+                    // parameters, which have no fixed length, does the pane's
+                    // edge decide.
+                    // Rejected: this for every link - "END" or "done" on the
+                    // next row would be glued onto links that are complete.
+                    if (LOGIN_LINK_REST.test(word) && LOGIN_LINK_OPEN.test(joined) &&
+                            loginLinkState(joined) !== 'wrong' &&
+                            (before !== 'more' || previousLength >= cols - 2)) {
+                        glue = '';
+                    }
+                } else if (previousFull || row.wrapped) {
                     // One line; the question is whether the wrap ate a space.
                     // A full or unindented row had no room for one. Otherwise
                     // judge by shape: URL chars mean a tail, letters a word.
@@ -403,6 +499,26 @@
             }
         }
         return links;
+    }
+
+    /**
+     * The newest complete login link in a captured screen, or null. `lines` as
+     * `tmux capture-pane -p` prints them, `cols` the pane's width. Rebuilt by
+     * the same function as "Copy link". Stricter than that one, because nobody
+     * looks at the link before it is posted: nothing may follow it on its row,
+     * and the row below must be there and blank. Otherwise the link may go on.
+     */
+    function loginLinkOnScreen(lines, cols) {
+        var rows = lines.map(function (line) {
+            var text = line.replace(/\s+$/, '');
+            return { text: text, full: text.length >= cols, wrapped: false };
+        });
+        var found = linkSpansInRows(rows, cols).filter(function (link) {
+            var last = link.spans[link.spans.length - 1];
+            return isLoginLink(link.url) && last.end === rows[last.row].text.length &&
+                last.row < rows.length - 1 && rows[last.row + 1].text === '';
+        });
+        return found.length ? found[found.length - 1].url : null;
     }
 
     // atEdge means the link runs off the rows given - widen, do not copy it.
@@ -857,6 +973,8 @@
         findLastUrl: findLastUrl,
         findLinkInRows: findLinkInRows,
         linkSpansInRows: linkSpansInRows,
+        isLoginLink: isLoginLink,
+        loginLinkOnScreen: loginLinkOnScreen,
         installMobileInput: installMobileInput,
         urlProblem: urlProblem,
         decodeBase64Utf8: decodeBase64Utf8,

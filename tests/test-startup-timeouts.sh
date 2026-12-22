@@ -66,7 +66,7 @@ run_with_timeout 1 "stubborn step" sh -c 'trap "" TERM; sleep 25' 2>/dev/null ||
 grep -qx 'warning|stubborn step timed out after 1s' "$log" || \
     fail "a killed command must be logged as a timeout"
 
-# --- Claude Code update on start ---
+# --- Claude Code install or update on start ---
 
 stub_bin="$tmp_dir/bin"
 mkdir -p "$stub_bin"
@@ -84,7 +84,7 @@ CLAUDE_NATIVE_BIN_LINK="$tmp_dir/native/claude"
 started=$SECONDS
 setup_persistent_claude
 [ $((SECONDS - started)) -lt 10 ] || fail "a hanging Claude Code update must not block startup"
-grep -qx 'warning|Persistent Claude override: npm update timed out after 1s' "$log" || \
+grep -qx 'warning|Persistent Claude override: npm install timed out after 1s' "$log" || \
     fail "a hanging Claude Code update must be logged as a timeout"
 
 # start_web_terminal launches servers, so check the call instead of running it.
@@ -150,7 +150,7 @@ sleep 1
 # A half-finished npm update can keep failing later ones; say how to recover.
 : > "$log"
 setup_persistent_claude
-grep -q 'warning|Persistent Claude override: update failed.*delete /data/npm and restart' "$log" || \
+grep -q 'warning|Persistent Claude override: install failed.*delete .*/npm and restart' "$log" || \
     fail "a failed Claude Code update must say how to recover"
 
 # The check of the persistent Claude runs under the same limit.

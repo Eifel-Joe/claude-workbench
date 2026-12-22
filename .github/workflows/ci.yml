@@ -104,7 +104,7 @@ jobs:
           npm ci --ignore-scripts
           npx playwright install --with-deps chromium webkit
 
-      - name: Real touch taps send keys and keep the terminal focus
+      - name: Real touch taps send keys, the header fits every width
         working-directory: tests/browser
         run: npm test
 
@@ -128,6 +128,12 @@ jobs:
 
       - uses: docker/setup-buildx-action@v4
 
+      # The Supervisor passes the version from config.yaml the same way.
+      - name: Read the app version
+        id: version
+        run: |
+          echo "version=$(sed -n 's/^version: *"\(.*\)"$/\1/p' claude-workbench/config.yaml)" >> "$GITHUB_OUTPUT"
+
       # Builds only, never pushes. This is the check that was missing when the
       # ARMv7 architecture detection silently broke every 32-bit build.
       # amd64 is loaded into the runner's Docker to be booted below; booting
@@ -142,6 +148,7 @@ jobs:
           tags: local/claude-workbench:ci
           build-args: |
             BUILD_ARCH=${{ matrix.arch }}
+            BUILD_VERSION=${{ steps.version.outputs.version }}
 
       # Boots the real image against a Supervisor that never answers (one
       # option read runs into its time limit, the others take their default),

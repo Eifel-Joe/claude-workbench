@@ -497,6 +497,7 @@ module.exports = {
     parseResetTime,
     PaneWatcher,
     claudeInForeground,
+    runTmux,
     clock,
     createAutoContinue,
 };

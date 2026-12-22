@@ -1,6 +1,6 @@
 # Claude Workbench for Home Assistant
 
-[![Version](https://img.shields.io/badge/version-3.6.6-1f6feb)](claude-workbench/CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.6.7-1f6feb)](claude-workbench/CHANGELOG.md)
 [![Latest release](https://img.shields.io/github/v/release/Eifel-Joe/claude-workbench?label=release&color=1f6feb)](https://github.com/Eifel-Joe/claude-workbench/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-3fb950)](LICENSE)
 [![Architectures](https://img.shields.io/badge/arch-amd64%20%7C%20aarch64-8957e5)](#architecture-support)
@@ -58,6 +58,7 @@ Authentication uses OAuth — no API key or config needed for a normal setup. Th
 - **Persistent tmux session** — closing the browser tab or restarting Home Assistant Core does not kill your Claude session; reopening reattaches to the same one
 - **Remote Control** — start Claude paired with claude.ai/code and the Claude app (`remote_control`)
 - **Reliable browser copy/paste** — tmux mouse capture is **off by default** so pasting works (including OAuth login codes); re-enable with `tmux_mouse` if you prefer tmux mouse selection
+- **Login link as a notification** — while Claude waits for a login, its link appears as a Home Assistant notification, so you can open it on your phone (`login_notification`)
 
 ### Bundled tooling
 - **Claude Code CLI** — latest native release on amd64/aarch64
@@ -93,6 +94,7 @@ Authentication uses OAuth — no API key or config needed for a normal setup. Th
 | `persistent_pip_packages` | `[]` | Python (pip) packages to auto-install on startup |
 | `use_persistent_claude` | `true` | Use a Claude Code install kept in `/data/npm` instead of the baked-in one |
 | `auto_update_claude_on_start` | `true` | When the override is enabled, update it on each start |
+| `login_notification` | `true` | Post Claude's login link as a Home Assistant notification while a login is waiting |
 | `home_assistant_plugin` | `true` | Install and enable the bundled Home Assistant plugin for Claude |
 | `statusline` | `[]` | Pieces of the status line under Claude's input; empty = default layout, `off` removes it |
 
