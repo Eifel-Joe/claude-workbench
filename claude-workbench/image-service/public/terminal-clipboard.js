@@ -226,7 +226,44 @@
         // A query cut between parameters: "?a=1&" or "...&code=".
         if (/[?&=]$/.test(url)) return 'truncated';
         if (!PLAUSIBLE_HOST.test(url)) return 'invalid';
+        // Claude's short login link with part of its code (see isLoginLink).
+        var code = /\/oauth\/authorize\?([A-Za-z0-9_-]+)$/.exec(url);
+        if (code && code[1].length < LOGIN_CODE_MIN) return 'truncated';
         return null;
+    }
+
+    // Claude Code prints its login link in two forms. Long: every parameter by
+    // name. Short, since 2.1.334: authorize?<code>, where the code packs client
+    // and scopes (one or two characters) and the 43-character PKCE challenge;
+    // more parameters may follow. So 44 or 45 characters; two more are allowed
+    // for a longer first part, not any number, because a word glued on from the
+    // next row must not pass. (Short form: owine/claude-terminal-home-assistant#614,
+    // before that nsleigh, ESJavadex/claude-code-ha@257938e3.)
+    var LOGIN_CODE_MIN = 44;
+    var LOGIN_CODE = /^[A-Za-z0-9_-]{44,47}$/;
+    var LOGIN_URL = new RegExp('^https://(?:claude\\.ai|claude\\.com|console\\.anthropic\\.com|' +
+        'platform\\.claude\\.com)/(?:[A-Za-z0-9_-]+/)*oauth/authorize\\?([A-Za-z0-9._~:/?@!$&*+,;=%-]+)$');
+
+    /**
+     * Whether url is a complete link to Claude's own login page. Decides what
+     * the app posts as a Home Assistant notification (login-notifier.js), so
+     * anything doubtful is false: other hosts, missing parameters, a code that
+     * is too short or too long.
+     */
+    function isLoginLink(url) {
+        var match = LOGIN_URL.exec(url || '');
+        if (!match || urlProblem(url)) return false;
+        var params = match[1].split('&');
+        if (params[0].indexOf('=') === -1) {
+            return LOGIN_CODE.test(params[0]) && params.slice(1).every(function (param) {
+                return /^[A-Za-z0-9_.~-]+=./.test(param);
+            });
+        }
+        return ['redirect_uri', 'code_challenge', 'state'].every(function (name) {
+            return params.some(function (param) {
+                return param.indexOf(name + '=') === 0 && param.length > name.length + 1;
+            });
+        });
     }
 
     // Strip what a sentence or bracket put after the link, then judge it.
@@ -279,6 +316,12 @@
     // A continuation holding any of these is a link tail, not a word.
     var URL_TAIL = /[0-9/?&=#%~+.\-_]/;
 
+    // A line that ends inside a login link, and a row that can only be the rest
+    // of one (or the ellipsis of a TUI that ran out of room).
+    var LOGIN_LINK_OPEN = new RegExp('https://(?:claude\\.ai|claude\\.com|console\\.anthropic\\.com|' +
+        'platform\\.claude\\.com)/(?:[A-Za-z0-9_-]+/)*oauth/(?:[a-z]*|authorize\\?[A-Za-z0-9._~:/?@!$&*+,;=%-]*)$');
+    var LOGIN_LINK_REST = /^[A-Za-z0-9._~:\/?@!$&*+,;=%-]*…?$/;
+
     // The column rows are really wrapped at - not the pane width, because
     // Claude Code lays its output out one column short. A wrap column repeats,
     // so take the widest length two rows share, near the pane width.
@@ -316,7 +359,20 @@
             var glue = null;
 
             if (join && lines.length && chunk !== '') {
-                if (previousFull || row.wrapped) {
+                if (previousLength >= cols - 2 && LOGIN_LINK_OPEN.test(lines[lines.length - 1])) {
+                    // Claude's login link gets a rule of its own. Root cause:
+                    // the rules below take a rest that starts with a letter for
+                    // the next word, and the wrap column is only measured when
+                    // two rows share it. The short login link fills one row and
+                    // ends in random letters, so at 46 or 60 columns "Copy
+                    // link" copied it without its end in 4 of 5 cases, and
+                    // nothing said so. Here the row before it ends inside the
+                    // link next to the pane's edge: a row of nothing but link
+                    // characters is its rest, anything else is new text.
+                    // Rejected: this rule for every link - "END" or "done" on
+                    // the next row would be glued onto links that are complete.
+                    if (LOGIN_LINK_REST.test(chunk)) glue = '';
+                } else if (previousFull || row.wrapped) {
                     // One line; the question is whether the wrap ate a space.
                     // A full or unindented row had no room for one. Otherwise
                     // judge by shape: URL chars mean a tail, letters a word.
@@ -403,6 +459,26 @@
             }
         }
         return links;
+    }
+
+    /**
+     * The newest complete login link in a captured screen, or null. `lines` as
+     * `tmux capture-pane -p` prints them, `cols` the pane's width. Rebuilt by
+     * the same function as "Copy link". Stricter than that one, because nobody
+     * looks at the link before it is posted: nothing may follow it on its row,
+     * and a row must follow below, or the link may go on where the capture ends.
+     */
+    function loginLinkOnScreen(lines, cols) {
+        var rows = lines.map(function (line) {
+            var text = line.replace(/\s+$/, '');
+            return { text: text, full: text.length >= cols, wrapped: false };
+        });
+        var found = linkSpansInRows(rows, cols).filter(function (link) {
+            var last = link.spans[link.spans.length - 1];
+            return isLoginLink(link.url) && last.end === rows[last.row].text.length &&
+                last.row < rows.length - 1;
+        });
+        return found.length ? found[found.length - 1].url : null;
     }
 
     // atEdge means the link runs off the rows given - widen, do not copy it.
@@ -857,6 +933,8 @@
         findLastUrl: findLastUrl,
         findLinkInRows: findLinkInRows,
         linkSpansInRows: linkSpansInRows,
+        isLoginLink: isLoginLink,
+        loginLinkOnScreen: loginLinkOnScreen,
         installMobileInput: installMobileInput,
         urlProblem: urlProblem,
         decodeBase64Utf8: decodeBase64Utf8,

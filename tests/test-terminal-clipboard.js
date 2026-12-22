@@ -1476,6 +1476,126 @@ test('the voice transcript is cleaned before it is copied', async () => {
     assert.deepStrictEqual(page.seen.copied, [CLEANED]);
 });
 
+// --- Claude's login link --------------------------------------------------
+// One rule for "Copy link" and for the Home Assistant notification
+// (image-service/login-notifier.js), so both use the same function.
+//
+// The short form since Claude Code 2.1.334: a code of 44 or 45 characters
+// (client and scopes, then the 43-character PKCE challenge) instead of the
+// parameters (owine/claude-terminal-home-assistant#614; the first link is the
+// example from there).
+const SHORT_LOGIN = 'https://claude.ai/oauth/authorize?_8E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
+// Same "random" text on every run.
+const token = (seed) => require('crypto').createHash('sha256').update(String(seed)).digest('base64url');
+const LOGIN_HOSTS = ['https://claude.ai/oauth/authorize?', 'https://claude.com/cai/oauth/authorize?'];
+const shortLogin = (seed, host = LOGIN_HOSTS[0]) => host + '_8' + token(seed);
+const longLogin = (seed, host = LOGIN_HOSTS[0]) => host + 'code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e' +
+    '&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback' +
+    '&scope=org%3Acreate_api_key+user%3Aprofile+user%3Ainference&code_challenge=' + token(`c${seed}`) +
+    '&code_challenge_method=S256&state=' + token(`s${seed}`);
+
+// Claude's login screen: the link broken hard every `width` columns.
+function loginScreen(url, width, indent = 0, after = ['', '', 'Paste code here if prompted >', '']) {
+    const pad = ' '.repeat(indent);
+    const lines = [pad + "Browser didn't open? Use the url below to sign in", ''];
+    for (let at = 0; at < url.length; at += width - indent) lines.push(pad + url.slice(at, at + width - indent));
+    return lines.concat(after.map((line) => (line ? pad + line : line)));
+}
+
+test('a login link is rebuilt whole at every width, for the button and the notification', () => {
+    const cut = [];
+    for (let cols = 38; cols <= 120; cols++) {
+        for (const width of [cols, cols - 1]) {
+            for (const indent of [0, 1, 2]) {
+                for (let seed = 0; seed < 5; seed++) {
+                    const host = LOGIN_HOSTS[seed % 2];
+                    for (const url of [shortLogin(`${cols}/${seed}`, host), longLogin(`${cols}/${seed}`, host)]) {
+                        const lines = loginScreen(url, width, indent);
+                        if (bridge.findLinkInRows(rows(lines, cols), cols).url !== url ||
+                                bridge.loginLinkOnScreen(lines, cols) !== url) {
+                            cut.push(`${cols} columns, wrapped at ${width}, indent ${indent}: ${url}`);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert.strictEqual(cut.length, 0, `${cut.length} links not rebuilt, e.g. ${cut[0]}`);
+});
+
+test('one letter left over for the next row still belongs to the login link', () => {
+    assert.strictEqual(SHORT_LOGIN.length, 79);
+    const lines = ['', SHORT_LOGIN.slice(0, 78), 'M', '', 'Paste code here >'];
+    assert.strictEqual(bridge.loginLinkOnScreen(lines, 79), SHORT_LOGIN);
+    assert.strictEqual(bridge.findLinkInRows(rows(lines, 79), 79).url, SHORT_LOGIN);
+});
+
+test('text right below a login link that fills its row is not glued on', () => {
+    for (const indent of [0, 2]) {
+        const cols = SHORT_LOGIN.length + indent;
+        const lines = loginScreen(SHORT_LOGIN, cols, indent, ['Paste code here if prompted >', '']);
+        assert.strictEqual(bridge.loginLinkOnScreen(lines, cols), SHORT_LOGIN, `indent ${indent}`);
+        assert.strictEqual(bridge.findLinkInRows(rows(lines, cols), cols).url, SHORT_LOGIN, `indent ${indent}`);
+    }
+});
+
+test('a login link that may go on is never reported', () => {
+    const cut = SHORT_LOGIN.slice(0, 78);
+    const none = {
+        'last row of the capture': ['', SHORT_LOGIN],
+        'cut at the last row of the capture': ['', cut],
+        'ellipsis': ['', `${cut}…`, '', 'x'],
+        'three dots': ['', `${cut}...`, '', 'x'],
+        'ellipsis on the next row': ['', cut, '…', 'x'],
+        'frame': ['', `${cut}│`, 'M│', '', 'x'],
+        'text behind it': ['', `${SHORT_LOGIN} (c to copy)`, '', 'x'],
+        'code too short': ['', SHORT_LOGIN.slice(0, 77), '', 'x'],
+        'code far too long': ['', `${SHORT_LOGIN}abc`, '', 'x'],
+        'long form without its state': ['', longLogin(1).replace(/&state=.*/, ''), '', 'x']
+    };
+    for (const [name, lines] of Object.entries(none)) {
+        assert.strictEqual(bridge.loginLinkOnScreen(lines, lines[1].length), null, name);
+    }
+});
+
+test('the newest login link on screen counts, other links do not', () => {
+    const screen = [shortLogin('old'), '', shortLogin('new'), '', 'https://claude.ai/code/session_01', ''];
+    assert.strictEqual(bridge.loginLinkOnScreen(screen, 100), shortLogin('new'));
+    assert.strictEqual(bridge.loginLinkOnScreen(['https://claude.ai/code/session_01', '', ''], 100), null);
+    assert.strictEqual(bridge.loginLinkOnScreen([], 100), null);
+});
+
+test('only a complete link to Claude\'s own login page is a login link', () => {
+    for (const url of [SHORT_LOGIN, `${SHORT_LOGIN}&login_hint=a%40b.c`, longLogin(1), longLogin(2, LOGIN_HOSTS[1]),
+        shortLogin(3, 'https://platform.claude.com/oauth/authorize?'),
+        shortLogin(4, 'https://console.anthropic.com/oauth/authorize?')]) {
+        assert.strictEqual(bridge.isLoginLink(url), true, url);
+    }
+    const code = SHORT_LOGIN.split('?')[1];
+    for (const url of [
+        `https://claude.ai.evil.com/oauth/authorize?${code}`,
+        `https://evil.com/claude.ai/oauth/authorize?${code}`,
+        `https://claude.ai@evil.com/oauth/authorize?${code}`,
+        `http://claude.ai/oauth/authorize?${code}`,
+        `https://claude.ai/oauth/authorize/x?${code}`,
+        'https://claude.ai/oauth/authorize',
+        'https://claude.ai/code/session_01',
+        `${SHORT_LOGIN}&login_hint=`,
+        `${SHORT_LOGIN}&login_hint`,
+        `${SHORT_LOGIN})`,
+        longLogin(1).replace(/redirect_uri=[^&]*/, 'redirect_uri='),
+        longLogin(1).replace(/&code_challenge=[^&]*/, ''),
+        '', null, undefined
+    ]) {
+        assert.strictEqual(bridge.isLoginLink(url), false, String(url));
+    }
+});
+
+test('Copy link says "cut off" for a short login link with part of its code', () => {
+    const found = bridge.findLastUrl(`see ${LOGIN_HOSTS[0]}_8E9Melhoa2OwvFrEMTJ`, true);
+    assert.deepStrictEqual(found, { url: null, problem: 'truncated' });
+});
+
 (async () => {
     for (const [name, fn] of tests) {
         try {
