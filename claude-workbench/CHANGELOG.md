@@ -3,10 +3,10 @@
 ## 3.6.7
 
 ### ✨ New Feature - Claude's login link as a Home Assistant notification
-- **While Claude waits for a login, its link appears as a notification** in
-  Home Assistant and the Companion app, so you can open it on your phone
-  instead of picking it out of the terminal. Then paste the code it shows into
-  the terminal. This also works for `/login` while you are still logged in.
+- **While Claude waits for a login, its link appears as a notification** behind
+  the bell in Home Assistant, also in the Companion app, so you can open it on
+  your phone instead of picking it out of the terminal. It is not a push
+  message. Then paste the code it shows into the terminal. This also works for `/login` while you are still logged in.
 - The notification goes away once the login is saved, when you cancel it or
   leave Claude, and when the app starts. Only a complete link is posted.
 - **Every signed-in Home Assistant user sees it.** The link gives no access to

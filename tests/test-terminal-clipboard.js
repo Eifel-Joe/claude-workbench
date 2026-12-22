@@ -839,7 +839,8 @@ test('a renderer that wraps one column short of the pane is still followed', () 
     // 45-character rows, so a rule keyed on the pane width never fires and the
     // 🔗 button copied only the first 45 characters.
     const url = 'https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a' +
-        '&scope=org%3Acreate_api_key&code_challenge=hjWXYekQj00Wfyv1dC3CF414TPcRB5EIEB7tUV2Ov-s';
+        '&scope=org%3Acreate_api_key&code_challenge=hjWXYekQj00Wfyv1dC3CF414TPcRB5EIEB7tUV2Ov-s' +
+        '&state=UeWgMhqEJQuZuqkLbbKjtMMLVK_zmLRWdFgG0Ur3bAc';
     const wrapped = [];
     for (let at = 0; at < url.length; at += 45) wrapped.push(url.slice(at, at + 45));
     assert.ok(wrapped.length > 2 && wrapped[0].length === 45, 'fixture must wrap at 45');
@@ -1285,7 +1286,8 @@ test('the link provider opens through the original window.open, not the redirect
 test('a link wrapped one column short of the pane spans every row from column 0', () => {
     // Claude Code's login URL layout, measured live: 45-column rows at 46.
     const url = 'https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a' +
-        '&scope=org%3Acreate_api_key&code_challenge=hjWXYekQj00Wfyv1dC3CF414TPcRB5EIEB7tUV2Ov-s';
+        '&scope=org%3Acreate_api_key&code_challenge=hjWXYekQj00Wfyv1dC3CF414TPcRB5EIEB7tUV2Ov-s' +
+        '&state=UeWgMhqEJQuZuqkLbbKjtMMLVK_zmLRWdFgG0Ur3bAc';
     const wrapped = [];
     for (let at = 0; at < url.length; at += 45) wrapped.push(url.slice(at, at + 45));
     const rendered = rows(['  Use the url below to sign in', ''].concat(wrapped, ['', '  Paste code here >']), 46);
@@ -1505,7 +1507,7 @@ function loginScreen(url, width, indent = 0, after = ['', '', 'Paste code here i
 test('a login link is rebuilt whole at every width, for the button and the notification', () => {
     const cut = [];
     for (let cols = 38; cols <= 120; cols++) {
-        for (const width of [cols, cols - 1]) {
+        for (const width of [cols, cols - 1, cols - 3, cols - 8]) {
             for (const indent of [0, 1, 2]) {
                 for (let seed = 0; seed < 5; seed++) {
                     const host = LOGIN_HOSTS[seed % 2];
@@ -1531,11 +1533,49 @@ test('one letter left over for the next row still belongs to the login link', ()
 });
 
 test('text right below a login link that fills its row is not glued on', () => {
-    for (const indent of [0, 2]) {
-        const cols = SHORT_LOGIN.length + indent;
-        const lines = loginScreen(SHORT_LOGIN, cols, indent, ['Paste code here if prompted >', '']);
-        assert.strictEqual(bridge.loginLinkOnScreen(lines, cols), SHORT_LOGIN, `indent ${indent}`);
-        assert.strictEqual(bridge.findLinkInRows(rows(lines, cols), cols).url, SHORT_LOGIN, `indent ${indent}`);
+    for (const url of [SHORT_LOGIN, SHORT_LOGIN.slice(0, 78), longLogin(1)]) {
+        for (const below of ['Paste code here if prompted >', 'Esc', 'Cancel']) {
+            for (const indent of [0, 2]) {
+                const cols = url.length + indent;
+                const lines = loginScreen(url, cols, indent, [below, '']);
+                assert.strictEqual(bridge.findLinkInRows(rows(lines, cols), cols).url, url, `${below}, indent ${indent}`);
+                // Whether that row belongs to the link is a guess, and nobody
+                // sees a posted link beforehand: rather none.
+                assert.strictEqual(bridge.loginLinkOnScreen(lines, cols), null, `${below}, indent ${indent}`);
+            }
+        }
+    }
+});
+
+test('text behind the rest of a login link does not cost the button that rest', () => {
+    const wrong = [];
+    for (let cols = 38; cols <= 140; cols++) {
+        for (const width of [cols, cols - 1, cols - 3]) {
+            for (const indent of [0, 2]) {
+                for (const url of [shortLogin(cols), longLogin(cols)]) {
+                    const lines = loginScreen(url, width, indent);
+                    const end = lines.indexOf('', 2) - 1;
+                    lines[end] += ' (c to copy)';
+                    const copied = bridge.findLinkInRows(rows(lines, cols), cols);
+                    if (copied.url !== url) wrong.push(`${cols}/${width}/${indent}: ${copied.url}`);
+                    const posted = bridge.loginLinkOnScreen(lines, cols);
+                    if (posted !== null) wrong.push(`${cols}/${width}/${indent}: posted ${posted}`);
+                }
+            }
+        }
+    }
+    assert.strictEqual(wrong.length, 0, `${wrong.length} wrong, e.g. ${wrong[0]}`);
+});
+
+test('whatever part of a login link is on screen, it is never posted as the whole', () => {
+    for (const url of [SHORT_LOGIN, longLogin(7)]) {
+        // SHORT_LOGIN without its last character is 44 characters of code, which
+        // is a valid length; the screen tests above cover that one.
+        for (let end = 9; end < url.length - 1; end++) {
+            const part = url.slice(0, end);
+            assert.strictEqual(bridge.isLoginLink(part), false, part);
+            assert.strictEqual(bridge.loginLinkOnScreen(['', part, '', 'x'], 500), null, part);
+        }
     }
 });
 
@@ -1550,7 +1590,9 @@ test('a login link that may go on is never reported', () => {
         'frame': ['', `${cut}│`, 'M│', '', 'x'],
         'text behind it': ['', `${SHORT_LOGIN} (c to copy)`, '', 'x'],
         'code too short': ['', SHORT_LOGIN.slice(0, 77), '', 'x'],
-        'code far too long': ['', `${SHORT_LOGIN}abc`, '', 'x'],
+        'code too long': ['', `${SHORT_LOGIN}a`, '', 'x'],
+        'no blank row below': ['', SHORT_LOGIN, 'x', ''],
+        'state too long': ['', `${longLogin(1)}a`, '', 'x'],
         'long form without its state': ['', longLogin(1).replace(/&state=.*/, ''), '', 'x']
     };
     for (const [name, lines] of Object.entries(none)) {
@@ -1591,9 +1633,24 @@ test('only a complete link to Claude\'s own login page is a login link', () => {
     }
 });
 
-test('Copy link says "cut off" for a short login link with part of its code', () => {
-    const found = bridge.findLastUrl(`see ${LOGIN_HOSTS[0]}_8E9Melhoa2OwvFrEMTJ`, true);
-    assert.deepStrictEqual(found, { url: null, problem: 'truncated' });
+test('Copy link says "cut off" for part of a login link', () => {
+    for (const part of [`${LOGIN_HOSTS[0]}_8E9Melhoa2OwvFrEMTJ`, longLogin(1).slice(0, -5),
+        longLogin(1).replace(/&state=.*/, '')]) {
+        assert.deepStrictEqual(bridge.findLastUrl(`see ${part}`, true), { url: null, problem: 'truncated' }, part);
+    }
+});
+
+test('another page below oauth/ is no login link: the next row stays out', () => {
+    for (const url of ['https://claude.ai/oauth/token', 'https://claude.ai/oauth/']) {
+        assert.strictEqual(bridge.findLinkInRows(rows([`  ${url}`, '  done', ''], 60), 60).url, url);
+    }
+});
+
+test('other sites may have an oauth/authorize of their own', () => {
+    for (const url of ['https://gitlab.example.com/oauth/authorize?abc',
+        'https://gitlab.example.com/oauth/authorize?client_id=1&redirect_uri=x']) {
+        assert.strictEqual(bridge.findLastUrl(`see ${url}`), url);
+    }
 });
 
 (async () => {

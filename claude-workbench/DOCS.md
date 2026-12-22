@@ -196,12 +196,14 @@ machine over SSH; the app turns that off (`get-clipboard off`).
 ### Claude's Login Link as a Notification
 - **Default**: `login_notification: true`
 - While Claude waits for a login, the app posts its login link as a Home
-  Assistant notification (the bell in the sidebar, also in the Companion app).
+  Assistant notification (the bell in the sidebar, also in the Companion app;
+  not a push message).
   Open the link, sign in, and paste the code it shows into the terminal. This
   also works for `/login` while you are still logged in
 - The notification goes away once the login is saved, when you cancel it or
   leave Claude, and when the app starts. If you stop the app while it is up, it
-  stays until the next start; the link no longer works then
+  stays until the next start; the link no longer works then. A restart of Home
+  Assistant removes it, and it does not come back for the same link
 - Every signed-in Home Assistant user sees it. The link gives no access to your
   Claude account: it opens the login page, and its code only works in the
   terminal that is waiting for it. Set the option to `false` if you do not want

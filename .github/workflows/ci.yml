@@ -131,7 +131,8 @@ jobs:
       # The Supervisor passes the version from config.yaml the same way.
       - name: Read the app version
         id: version
-        run: echo "version=$(sed -n 's/^version: *"\(.*\)"$/\1/p' claude-workbench/config.yaml)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "version=$(sed -n 's/^version: *"\(.*\)"$/\1/p' claude-workbench/config.yaml)" >> "$GITHUB_OUTPUT"
 
       # Builds only, never pushes. This is the check that was missing when the
       # ARMv7 architecture detection silently broke every 32-bit build.

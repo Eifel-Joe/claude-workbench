@@ -546,7 +546,7 @@ if [ "$on_login_screen" = true ]; then
         sleep 1
     done
     [ "$whole" = "$real_link" ] || fail "posted '$real_link', Claude shows '$whole'"
-    in_container 'tmux kill-window -t claude:real'
+    in_container 'tmux kill-window -t claude:real' || fail "the real Claude ended by itself"
     wait_removed "the real Claude ended"
 else
     echo "::warning::Claude's login screen was not reached, so the login notification was only checked with a made-up one"

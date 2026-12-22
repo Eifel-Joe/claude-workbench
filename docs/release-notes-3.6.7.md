@@ -1,6 +1,6 @@
 ## Login link as a notification, smaller backups
 
-- **Claude's login link comes to you.** While Claude waits for a login, the link appears as a Home Assistant notification, also in the Companion app. Open it, sign in and paste the code into the terminal. The notification goes away once you are logged in or cancel. Every signed-in Home Assistant user sees it; the link gives no access to your Claude account, and the new option `login_notification` turns it off.
+- **Claude's login link as a notification.** While Claude waits for a login, the link appears behind the bell in Home Assistant, also in the Companion app (no push message). Open it, sign in and paste the code into the terminal. The notification goes away once you are logged in or cancel. Every signed-in Home Assistant user sees it; the link gives no access to your Claude account, and the new option `login_notification` turns it off.
 - **"Copy link" copies the whole login link again.** At some window widths, for example on a phone, the button cut off the shorter link of newer Claude versions without saying so.
 - **Smaller backups.** The Claude Code kept in `/data/npm` (about 240 MB), old versions and caches are no longer part of the app's backups. Logins, history, settings, plugins, packages and images stay in. After a restore the app downloads Claude Code again; without a network the version from the app image runs. Other npm programs you put into `/data/npm` yourself are left out too.
 - **The panel header shows the installed version.** On phones the title stays hidden.
