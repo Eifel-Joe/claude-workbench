@@ -22,6 +22,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { createProxyMiddleware } = require('http-proxy-middleware');
 const { createAutoContinue } = require('./auto-continue');
+const { createIngressGuard } = require('./ingress-guard');
 
 const app = express();
 const PORT = process.env.IMAGE_SERVICE_PORT || 7680;
@@ -73,6 +74,11 @@ const upload = multer({
         }
     }
 });
+
+// Before every route: only Home Assistant ingress and the container itself.
+// WebSockets do not pass through Express; server.on('upgrade') below checks them.
+const ingressGuard = createIngressGuard();
+app.use(ingressGuard.middleware);
 
 // API routes MUST come before static files middleware
 // Otherwise static middleware will intercept API requests
@@ -142,7 +148,11 @@ const STARTING_PAGE = '<!doctype html><html><head><meta charset="utf-8">' +
 const terminalProxy = createProxyMiddleware({
     target: `http://127.0.0.1:${TTYD_PORT}`,
     changeOrigin: true,
-    ws: true, // Enable WebSocket proxying
+    // Not true: the library would then add an 'upgrade' listener of its own on
+    // the first request, next to the one below. Node calls both, so a WebSocket
+    // the guard refused would still reach ttyd. terminalProxy.upgrade() works
+    // without it (owine's fork, PR #530; tests/test-image-service.js).
+    ws: false,
     // Express strips the /terminal mount from req.url for HTTP; WebSocket
     // upgrades come through server.on('upgrade') with the raw path, so the
     // prefix is removed here for those.
@@ -203,14 +213,18 @@ app.use((err, req, res, next) => {
 // Create HTTP server and start listening
 const server = http.createServer(app);
 
-// Subscribe to 'upgrade' explicitly so a WebSocket handshake that arrives
-// before any HTTP request has passed through the proxy is still forwarded.
-// http-proxy-middleware guards this with an internal flag, so this cannot
-// double-handle an upgrade it already subscribed to itself.
-server.on('upgrade', terminalProxy.upgrade);
+// The only 'upgrade' listener (see ws: false above): the guard decides first,
+// then the proxy takes over, also for a handshake that arrives before any HTTP
+// request.
+server.on('upgrade', (req, socket, head) => {
+    if (ingressGuard.upgrade(req, socket)) {
+        terminalProxy.upgrade(req, socket, head);
+    }
+});
 
 // Binds 0.0.0.0 because Home Assistant ingress connects over the internal
-// Docker network, not the loopback. No host port is published (see config.yaml).
+// Docker network, not the loopback. No host port is published (see config.yaml),
+// and the guard refuses every other app on that network.
 server.listen(PORT, '0.0.0.0', () => {
     console.log(`Claude Workbench image service running on port ${PORT}`);
     console.log(`Upload directory: ${UPLOAD_DIR}`);

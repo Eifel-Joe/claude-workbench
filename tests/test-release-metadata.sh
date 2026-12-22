@@ -99,6 +99,24 @@ if grep -qE '^\s+[0-9]+/tcp: *[0-9]+' "$addon_dir/config.yaml"; then
     fail "config.yaml publishes a host port; ttyd runs --writable with no auth, use ingress only"
 fi
 
+# The image service refuses everyone but ingress (ingress-guard.js). The switch
+# that opens it for local runs must never ship in the app itself.
+for f in config.yaml Dockerfile run.sh; do
+    if grep -n 'DEV_ALLOW_ANY_CLIENT' "$addon_dir/$f"; then
+        fail "$f sets or names DEV_ALLOW_ANY_CLIENT; it is for local runs only"
+    fi
+done
+# A documented local run without it answers 403 to the browser. Backslash
+# continuations are joined first, so the whole command counts.
+for f in DEVELOPMENT.md CLAUDE.md flake.nix; do
+    runs=$(sed -e ':a' -e '/\\$/{N;s/\\\n//;ta' -e '}' "$repo_root/$f" | \
+        grep -E 'podman run .*-p [0-9]+:7680' || true)
+    [ -n "$runs" ] || fail "$f has no 'podman run' that publishes 7680; this check looks at nothing"
+    if printf '%s\n' "$runs" | grep -v -- '-e DEV_ALLOW_ANY_CLIENT=1'; then
+        fail "$f publishes 7680 without -e DEV_ALLOW_ANY_CLIENT=1; the browser would get 403"
+    fi
+done
+
 # auth_api only opens the Supervisor's username/password check; nothing in the
 # app uses it (dropped in 3.1.3, heytcass/home-assistant-addons@3a6ee0d).
 if grep -qE '^auth_api:' "$addon_dir/config.yaml"; then

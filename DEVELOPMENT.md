@@ -29,7 +29,7 @@ mkdir -p /tmp/test-config /tmp/test-data
 # ttyd binds 127.0.0.1 inside the container and is reached through the
 # image service's /terminal proxy, so -p 7681:7681 would connect to nothing.
 podman run -d --name test-claude-dev \
-  -p 7680:7680 \
+  -e DEV_ALLOW_ANY_CLIENT=1 -p 7680:7680 \
   -v /tmp/test-config:/config \
   -v /tmp/test-data:/data \
   local/claude-workbench:test
@@ -58,7 +58,7 @@ podman build -t local/claude-workbench:test ./claude-workbench
 podman stop test-claude-dev && podman rm test-claude-dev
 
 # Start new container with changes
-podman run -d --name test-claude-dev -p 7680:7680 \
+podman run -d --name test-claude-dev -e DEV_ALLOW_ANY_CLIENT=1 -p 7680:7680 \
   -v /tmp/test-config:/config -v /tmp/test-data:/data local/claude-workbench:test
 
 # Test changes
@@ -107,8 +107,8 @@ cp ~/.claude/.credentials.json /tmp/test-data/home/.claude/
 
 ```bash
 # Run multiple containers on different ports
-podman run -d --name test-claude-dev-8680 -p 8680:7680 -v /tmp/test-config-2:/config -v /tmp/test-data-2:/data local/claude-workbench:test
-podman run -d --name test-claude-dev-9680 -p 9680:7680 -v /tmp/test-config-3:/config -v /tmp/test-data-3:/data local/claude-workbench:test
+podman run -d --name test-claude-dev-8680 -e DEV_ALLOW_ANY_CLIENT=1 -p 8680:7680 -v /tmp/test-config-2:/config -v /tmp/test-data-2:/data local/claude-workbench:test
+podman run -d --name test-claude-dev-9680 -e DEV_ALLOW_ANY_CLIENT=1 -p 9680:7680 -v /tmp/test-config-3:/config -v /tmp/test-data-3:/data local/claude-workbench:test
 ```
 
 ### Debugging Techniques
@@ -189,7 +189,7 @@ wait
 #### Port Already In Use
 ```bash
 # Map the container's 7680 to a free host port instead
-podman run -d --name test-claude-dev -p 7682:7680 -v /tmp/test-config:/config -v /tmp/test-data:/data local/claude-workbench:test
+podman run -d --name test-claude-dev -e DEV_ALLOW_ANY_CLIENT=1 -p 7682:7680 -v /tmp/test-config:/config -v /tmp/test-data:/data local/claude-workbench:test
 ```
 
 #### Volume Mount Issues
@@ -263,7 +263,7 @@ Home Assistant rebuilds the app on each device once `version` in `config.yaml` c
 # Test with real Home Assistant config structure
 mkdir -p /tmp/ha-config/.storage /tmp/ha-data
 
-podman run -d --name test-ha-claude -p 7680:7680 \
+podman run -d --name test-ha-claude -e DEV_ALLOW_ANY_CLIENT=1 -p 7680:7680 \
   -v /tmp/ha-config:/config -v /tmp/ha-data:/data local/claude-workbench:test
 ```
 

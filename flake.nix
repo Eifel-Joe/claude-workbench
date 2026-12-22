@@ -44,7 +44,7 @@
             
             # Create convenience aliases
             alias build-addon='podman build -t local/claude-workbench ./claude-workbench'
-            alias run-addon='podman run -p 7680:7680 -v $(pwd)/config:/config -v $(pwd)/data:/data local/claude-workbench'
+            alias run-addon='podman run -e DEV_ALLOW_ANY_CLIENT=1 -p 7680:7680 -v $(pwd)/config:/config -v $(pwd)/data:/data local/claude-workbench'
             alias validate-addon='echo "Note: Home Assistant builder validation requires HA OS environment"'
             alias lint-dockerfile='hadolint ./claude-workbench/Dockerfile'
             alias test-endpoint='curl -X GET http://localhost:7680/ || echo "Add-on not running. Use: run-addon"'

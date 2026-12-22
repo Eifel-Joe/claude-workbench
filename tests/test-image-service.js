@@ -15,6 +15,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const http = require('node:http');
+const net = require('node:net');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -72,6 +73,52 @@ function multipart(fieldName, filename, contentType, body) {
     return { boundary, payload: Buffer.concat([head, body, tail]) };
 }
 
+// The machine's own non-loopback IPv4 address. A connection to it arrives with
+// that same address as the peer, which is how another app on the internal
+// network looks to the service: neither loopback nor ingress.
+function foreignAddress() {
+    for (const list of Object.values(os.networkInterfaces())) {
+        for (const a of list) {
+            if (a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')) {
+                return a.address;
+            }
+        }
+    }
+    return null;
+}
+
+// Without such an address the test proves nothing: skip locally, fail in CI.
+function needForeignAddress(t) {
+    const address = foreignAddress();
+    if (!address) {
+        assert.ok(!process.env.CI, 'the CI runner has no non-loopback IPv4 address');
+        t.skip('no non-loopback IPv4 address on this machine');
+    }
+    return address;
+}
+
+// Status of a WebSocket handshake: 101, or what the server answered instead.
+function upgradeStatus(host, port) {
+    return new Promise((resolve, reject) => {
+        const req = http.request({
+            host,
+            port,
+            path: '/terminal/ws',
+            headers: {
+                Connection: 'Upgrade',
+                Upgrade: 'websocket',
+                'Sec-WebSocket-Version': '13',
+                'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ=='
+            }
+        });
+        req.on('upgrade', (res, socket) => { socket.destroy(); resolve(res.statusCode); });
+        req.on('response', (res) => { res.resume(); resolve(res.statusCode); });
+        req.on('error', reject);
+        req.setTimeout(5000, () => reject(new Error('WebSocket upgrade timed out')));
+        req.end();
+    });
+}
+
 test.before(async () => {
     uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-img-'));
     autoContinueDir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-ac-'));
@@ -93,6 +140,7 @@ test.before(async () => {
     ttyd.on('upgrade', (req, socket) => {
         ttydUpgrades++;
         ttydUpgradeUrls.push(req.url);
+        socket.on('error', () => {}); // reset when a test kills its instance
         socket.write(
             'HTTP/1.1 101 Switching Protocols\r\n' +
             'Upgrade: websocket\r\nConnection: Upgrade\r\n\r\n'
@@ -449,4 +497,87 @@ test('/terminal shows a self-reloading start page while ttyd is not up', async (
         proc.kill('SIGKILL');
         fs.rmSync(dir, { recursive: true, force: true });
     }
+});
+
+// Every app on Home Assistant's internal network can reach port 7680, and the
+// terminal is a root shell. Only ingress (172.30.32.2) and the container itself
+// may connect (owine's fork, PR #530; heytcass, commit 1addeb33).
+test('another address gets 403 on every route', async (t) => {
+    const host = needForeignAddress(t);
+    if (!host) return;
+    const before = fs.readdirSync(uploadDir).length;
+    for (const route of ['/', '/health', '/config', '/terminal/', '/workbench-ui.js', '/missing']) {
+        const res = await fetch(`http://${host}:${PORT}${route}`, {
+            headers: { 'X-Ingress-Path': '/x', 'X-Forwarded-For': '172.30.32.2' }
+        });
+        assert.strictEqual(res.status, 403, route);
+        assert.strictEqual(await res.text(), 'Only Home Assistant ingress may connect to this app.', route);
+    }
+    const { boundary, payload } = multipart('image', 'x.png', 'image/png', PNG);
+    const res = await fetch(`http://${host}:${PORT}/upload`, {
+        method: 'POST',
+        headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}` },
+        body: payload
+    });
+    assert.strictEqual(res.status, 403);
+    assert.strictEqual(fs.readdirSync(uploadDir).length, before, 'a refused upload reached the disk');
+    assert.ok(serviceStderr.includes(`Refused a connection from ${host}: `), 'the log does not name the address');
+});
+
+test('another address gets no WebSocket, also after ingress used the terminal', async (t) => {
+    const host = needForeignAddress(t);
+    if (!host) return;
+    // With ws: true http-proxy-middleware adds an upgrade listener of its own
+    // on the first HTTP request; it would forward what the guard refused.
+    assert.strictEqual((await fetch(`http://127.0.0.1:${PORT}/terminal/`)).status, 200);
+    assert.strictEqual(await upgradeStatus('127.0.0.1', PORT), 101);
+    const before = ttydUpgrades;
+    assert.strictEqual(await upgradeStatus(host, PORT), 403);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.strictEqual(ttydUpgrades, before, 'ttyd saw a refused WebSocket');
+});
+
+test('a refused client that resets the connection does not end the service', async (t) => {
+    const host = needForeignAddress(t);
+    if (!host) return;
+    for (let i = 0; i < 20; i++) {
+        await new Promise((resolve) => {
+            const socket = net.connect(PORT, host, () => {
+                socket.write('GET /terminal/ws HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\n' +
+                    'Upgrade: websocket\r\n\r\n', () => {
+                    // Half before, half after the 403 went out.
+                    setTimeout(() => socket.resetAndDestroy(), i % 2 ? 5 : 0);
+                });
+            });
+            socket.on('error', () => {});
+            socket.on('close', resolve);
+        });
+    }
+    assert.strictEqual((await fetch(`http://127.0.0.1:${PORT}/health`)).status, 200);
+    assert.strictEqual(child.exitCode, null);
+});
+
+test('DEV_ALLOW_ANY_CLIENT=1 opens a local run, a Supervisor closes it again', async (t) => {
+    const host = needForeignAddress(t);
+    if (!host) return;
+    const status = async (extra) => {
+        const port = await freePort();
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-dev-'));
+        const env = { ...process.env, IMAGE_SERVICE_PORT: String(port), TTYD_PORT: String(TTYD_PORT),
+            UPLOAD_DIR: dir, AUTO_CONTINUE_DIR: dir, ...extra };
+        const proc = spawn(process.execPath, [SERVER], { cwd: SERVICE_DIR, env, stdio: 'ignore' });
+        try {
+            assert.ok(await waitForHealth(port), 'instance never became healthy');
+            return [(await fetch(`http://${host}:${port}/`)).status, await upgradeStatus(host, port)];
+        } finally {
+            proc.kill('SIGKILL');
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    };
+    const [open, closed] = await Promise.all([
+        status({ DEV_ALLOW_ANY_CLIENT: '1' }),
+        status({ DEV_ALLOW_ANY_CLIENT: '1', SUPERVISOR_TOKEN: 'x' })
+    ]);
+    assert.deepStrictEqual(open, [200, 101]);
+    assert.deepStrictEqual(closed, [403, 403]);
 });

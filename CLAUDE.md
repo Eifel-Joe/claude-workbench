@@ -37,7 +37,7 @@ direnv allow
 podman build -t local/claude-workbench ./claude-workbench
 
 # Run locally
-podman run -p 7680:7680 -v $(pwd)/config:/config -v $(pwd)/data:/data local/claude-workbench
+podman run -e DEV_ALLOW_ANY_CLIENT=1 -p 7680:7680 -v $(pwd)/config:/config -v $(pwd)/data:/data local/claude-workbench
 
 # Lint
 hadolint ./claude-workbench/Dockerfile
@@ -58,6 +58,15 @@ container holding `/config` read-write and `SUPERVISOR_TOKEN`.
   mapping is needed or wanted.
 - `ttyd` binds **127.0.0.1:7681** and is reached only via the image service's
   `/terminal` proxy.
+- The image service answers only the Supervisor's ingress proxy
+  (`172.30.32.2`) and loopback; every other app on that network gets 403
+  (`image-service/ingress-guard.js`). The guard must stay in front of every
+  route and must be the first step of the only `upgrade` listener. Never set
+  `ws: true` on the proxy: the library would add a second listener that skips it.
+- Local runs without a Supervisor need `-e DEV_ALLOW_ANY_CLIENT=1`, because the
+  browser then connects from the container network's gateway. It is ignored as
+  soon as a Supervisor is present and must not appear in `config.yaml`,
+  `Dockerfile` or `run.sh`.
 - Never add a `ports:` mapping to `config.yaml` and never bind ttyd to
   `0.0.0.0`. `tests/test-release-metadata.sh` fails the build if you do.
 
@@ -110,7 +119,7 @@ mkdir -p /tmp/test-config /tmp/test-data
 # local run without the Supervisor uses the defaults in run.sh (auto-launch on).
 
 # Run test container
-podman run -d --name test-claude-dev -p 7680:7680 -v /tmp/test-config:/config -v /tmp/test-data:/data local/claude-workbench:test
+podman run -d --name test-claude-dev -e DEV_ALLOW_ANY_CLIENT=1 -p 7680:7680 -v /tmp/test-config:/config -v /tmp/test-data:/data local/claude-workbench:test
 
 # Check logs
 podman logs test-claude-dev
