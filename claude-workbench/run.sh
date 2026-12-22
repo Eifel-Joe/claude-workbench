@@ -667,6 +667,11 @@ set -g mouse ${tmux_mouse}
 # OSC 52 and forward it out to ttyd. The default 'external' drops what they send.
 set -g set-clipboard on
 
+# The other direction stays shut: by default tmux answers an OSC 52 read with
+# its newest buffer, so any program in the pane could read what was copied last
+# (owine's fork, PR #533).
+set -g get-clipboard off
+
 # tmux only emits OSC 52 when the outer terminal advertises the 'Ms' capability.
 # ttyd's frontend always accepts it, so declare it instead of trusting terminfo.
 set -as terminal-features ',*:clipboard'

@@ -1007,8 +1007,11 @@
             setStatus(`📋 ${filePath} (click to copy)`, 'success', true);
         }
 
-        // Helper to copy text to clipboard
+        // Helper to copy text to clipboard, without control characters
+        // (sanitizeForClipboard in terminal-clipboard.js says why)
         async function copyToClipboard(text) {
+            text = ClaudeTerminalClipboard.sanitizeForClipboard(text);
+            if (!text) return false;
             if (navigator.clipboard && navigator.clipboard.writeText) {
                 try {
                     await navigator.clipboard.writeText(text);
@@ -1024,6 +1027,8 @@
 
         // Fallback clipboard copy using execCommand
         function fallbackCopyToClipboard(text) {
+            text = ClaudeTerminalClipboard.sanitizeForClipboard(text);
+            if (!text) return false;
             const textArea = document.createElement('textarea');
             textArea.value = text;
             textArea.style.position = 'absolute';
@@ -1439,7 +1444,7 @@
 
         // Copy transcript to clipboard
         voiceCopyBtn.addEventListener('click', async () => {
-            const text = voiceTranscript.textContent.trim();
+            const text = ClaudeTerminalClipboard.sanitizeForClipboard(voiceTranscript.textContent).trim();
 
             if (!text) {
                 voiceStatus.textContent = '❌ No text to copy';

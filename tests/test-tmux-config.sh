@@ -35,6 +35,11 @@ setup_tmux
 conf="$HOME/.tmux.conf"
 [ -f "$conf" ] || fail "setup_tmux wrote no $conf"
 grep -qx 'set -g focus-events on' "$conf" || fail "focus-events is not on"
+# tmux 3.7 answers an OSC 52 read with its own newest buffer by default, so any
+# program in the terminal could read what was copied last. Writing (/copy) must
+# keep working (owine's fork, PR #533). ci-boot-smoke.sh asks the real tmux.
+grep -qx 'set -g get-clipboard off' "$conf" || fail "tmux still answers clipboard reads (get-clipboard)"
+grep -qx 'set -g set-clipboard on' "$conf" || fail "set-clipboard is not on; /copy would stop working"
 last=$(grep -vE '^[[:space:]]*(#|$)' "$conf" | tail -n 1)
 [ "$last" = 'source-file -q ~/.tmux.conf.local' ] || \
     fail "the last directive must load ~/.tmux.conf.local so own settings win, got: $last"
