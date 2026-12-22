@@ -119,6 +119,8 @@ expect_choice '4\b2\n' 2
 expect_choice '\177\1775\n' 5
 expect_choice ' 6 \n' 6
 expect_choice 'x\n' x
+# Enter as it arrives when a crashed Claude left the terminal in raw mode.
+expect_choice '3\r5\n' 3
 expect_choice '12\n' 12
 # The arrows of a keyboard and of the key bar, in both modes, and a paste.
 expect_choice '\033[A5\n' 5
@@ -159,5 +161,35 @@ wait "$picker"
 [ "$(cat "$tmp_dir/choice")" = 3 ] || fail "the choice after the redraw is '$(cat "$tmp_dir/choice")'"
 [ "$(grep -c '<clear>' "$tmp_dir/err")" = 1 ] || fail "redrawn more than once"
 [ ! -s "$claude_calls" ] || fail "the redraw started Claude again"
+
+# --- after a crashed Claude ---
+
+# Claude puts the terminal in raw mode. If it dies there, the menu neither saw
+# Enter nor showed what was typed (ESJavadex/claude-code-ha#32, #36). The real
+# tmux is covered by tests/ci-boot-smoke.sh.
+mkdir "$tmp_dir/bin"
+cat > "$tmp_dir/bin/stty" << 'STUB_EOF'
+#!/bin/sh
+case "$1" in
+    size) echo "40 80" ;;
+    sane) printf '<sane>'; [ -z "$NO_TERMINAL" ] ;;
+esac
+STUB_EOF
+printf '#!/bin/sh\nprintf "<clear>"\n' > "$tmp_dir/bin/clear"
+chmod +x "$tmp_dir/bin/stty" "$tmp_dir/bin/clear"
+# run_picker KEYS - the whole program, its screen in $tmp_dir/screen.
+run_picker() {
+    # shellcheck disable=SC2059  # the keys are the format on purpose
+    printf "$1" | env -u CLAUDE_PICKER_SKIP_MAIN PATH="$tmp_dir/bin:$PATH" USE_PERSISTENT_CLAUDE=true timeout 30 \
+        bash "$repo_root/claude-workbench/scripts/claude-session-picker.sh" > "$tmp_dir/screen" 2>&1
+}
+reset_and_drawn=$'<sane>\e[?1049l\ec<clear>'
+# An unknown choice, Enter, then the menu again: both times reset first.
+run_picker 'x\n\n9\n' || fail "the picker did not end: $(cat "$tmp_dir/screen")"
+[ "$(grep -cF "$reset_and_drawn" "$tmp_dir/screen")" = 2 ] || \
+    fail "the terminal is not reset before every menu: $(cat -v "$tmp_dir/screen")"
+# Not a terminal: no control characters into a file or a pipe.
+NO_TERMINAL=1 run_picker '9\n' || fail "the picker needs a terminal"
+if grep -q $'\ec' "$tmp_dir/screen"; then fail "reset sequences although there is no terminal"; fi
 
 echo "Session picker suite passed"

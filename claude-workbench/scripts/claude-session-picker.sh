@@ -65,6 +65,19 @@ is_narrow() {
     [ "${MENU_COLS:-80}" -lt "$PICKER_WIDE_COLS" ]
 }
 
+# Claude puts the terminal in raw mode and turns on mouse and keyboard reports.
+# When it dies without undoing that (crash, kill, out of memory), the menu never
+# saw Enter and showed nothing that was typed, so it looked frozen (ESJavadex,
+# ESJavadex/claude-code-ha@ef8f83cb, #32, #36). ESC c clears every mode at once,
+# in tmux too (screen_write_reset), so no list of modes can fall behind Claude;
+# it only does not leave the alternate screen, hence the first sequence.
+# In main() before each menu, not in show_banner(): a redraw while the choice is
+# being typed would switch the line mode back on under get_user_choice.
+reset_terminal() {
+    stty sane 2>/dev/null || return 0  # not a terminal
+    printf '\033[?1049l\033c'
+}
+
 show_banner() {
     MENU_COLS=$(term_cols)
     clear
@@ -267,7 +280,8 @@ get_user_choice() (
         status=0
         IFS= read -rsn1 -t 1 key || status=$?
         if [ "$status" -eq 0 ]; then
-            [ -n "$key" ] || break  # Enter
+            # Enter; a carriage return where the terminal does not translate it.
+            [ -n "$key" ] && [ "$key" != $'\r' ] || break
             # Arrow keys and paste markers arrive as several characters: skip all.
             case "$escape$key" in
                 $'\e[') escape=csi; continue ;;
@@ -494,6 +508,7 @@ exit_session_picker() {
 main() {
     while true; do
         compute_menu_numbers
+        reset_terminal
         show_banner
         load_menu_facts
         show_menu

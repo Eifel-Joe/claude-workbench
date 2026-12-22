@@ -26,6 +26,7 @@
 #
 # 3.6.8: the third start opens the session picker at 80 columns, as it is drawn
 # before a browser connects, and makes the window as narrow as a phone (n57).
+# Then the menu once more, in a terminal as a crashed Claude leaves it.
 #
 # Approach from heytcass (d50e6c0d, heytcass/home-assistant-addons#139: boot
 # without a Supervisor) and unsnow-iac (4eaad373: run `claude --version` to
@@ -626,6 +627,23 @@ done
 if in_container 'tmux list-windows -t claude -F "#{window_name}"' | grep -x picker > /dev/null; then
     fail "session picker: Exit ($exit_number) did not end it: $(picker_screen)"
 fi
+
+# The same after a Claude that died in raw mode, on the alternate screen, with
+# the cursor hidden and mouse and paste reports on.
+docker exec -i "$name" sh -c 'cat > /tmp/crashed.sh' << 'EOF'
+stty raw -echo
+printf '\033[?1049h\033[?25l\033[?1000h\033[?1006h\033[?2004h\033[>4;2m'
+exec /usr/local/bin/claude-session-picker
+EOF
+in_container 'tmux new-window -d -t claude: -n picker bash /tmp/crashed.sh && tmux resize-window -t claude:picker -x 80 -y 40'
+wait_picker "after a crash" '(default: 1):'
+modes=$(in_container 'tmux display-message -p -t claude:picker "alternate #{alternate_on} cursor #{cursor_flag} mouse #{mouse_any_flag}"')
+[ "$modes" = "alternate 0 cursor 1 mouse 0" ] || fail "session picker after a crash: the terminal has $modes"
+picker_keys 5
+wait_picker "typed after a crash" '(default: 1): 5'
+picker_keys Enter
+wait_picker "login help after a crash" 'Enter your choice [1-2]:'
+in_container 'tmux kill-window -t claude:picker'
 
 # p24: who may open the panel and the terminal. Prints the HTTP status of the
 # page and of a WebSocket to the terminal, e.g. "200 101".

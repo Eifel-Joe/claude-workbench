@@ -6,7 +6,7 @@
 - Spec `docs/specs/2026-12-23-round-3.6.8-design.md`, Plan `docs/plans/2026-12-23-round-3.6.8.md`,
   Branch `feat/round-3.6.8` von `main` (`8de38574`). Spec und Plan freigegeben.
 - n55 `claude-auth-helper.sh` nur noch Tipps und `claude`. n57 schmale Fassung, `get_user_choice` liest
-  zeichenweise. p02 `public/viewport-fit.js`. n58 `public/terminal-text-size.js`, Knopf `#text-size`.
+  zeichenweise; `reset_terminal` vor jedem Menü (Absturz von Claude, Nachtrag). p02 `public/viewport-fit.js`. n58 `public/terminal-text-size.js`, Knopf `#text-size`.
 - Browser-Tests teilen sich `tests/browser/panel-server.mjs` (echte Seite, nachgestelltes Terminal und äußeres
   Fenster). `ci-real-terminal.mjs` prüft das Panel in der CI mit echtem ttyd und tmux.
 - Lokal grün: alle geänderten Einzelsuiten, Browser-Tests in Chromium und WebKit.

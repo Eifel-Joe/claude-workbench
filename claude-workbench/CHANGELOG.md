@@ -36,6 +36,13 @@
 - Thanks to **Neil Sleightholm** (nsleigh, ESJavadex/claude-code-ha#85,
   ESJavadex/claude-code-ha@4a86152d). Added here: the typed choice stays visible.
 
+### 🐛 Bug Fix - The session picker works after Claude crashed
+- **When Claude ended without tidying up, for example out of memory, the menu
+  looked frozen:** it took no number and no Enter. The picker now resets the
+  terminal every time it shows the menu.
+- Thanks to **ESJavadex** (ESJavadex/claude-code-ha@ef8f83cb,
+  ESJavadex/claude-code-ha#32, ESJavadex/claude-code-ha#36).
+
 ### 🐛 Bug Fix - The login helper no longer offers two ways that cannot work
 - **Typing the login code there, or reading it from `/config/auth-code.txt`,
   never logged anyone in.** A code only works in the Claude that showed its link.
