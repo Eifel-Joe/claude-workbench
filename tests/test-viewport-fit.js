@@ -40,8 +40,10 @@ test('zooming with two fingers does not resize the terminal', () => {
     assert.deepEqual(api.fit({ height: 394, scale: 2 }, null), full(788));
 });
 
-test('a keyboard while zoomed in still counts', () => {
-    assert.deepEqual(api.fit(own, outer({ height: 254, scale: 2, offsetTop: 254 })), above(452));
+test('zoomed in with the keyboard open: the same height as unzoomed, wherever one looks', () => {
+    for (const offsetTop of [0, 60, 254, 590]) {
+        assert.deepEqual(api.fit(own, outer({ height: 254, scale: 2, offsetTop })), above(452), `at ${offsetTop}`);
+    }
 });
 
 test('a panel further down a dashboard is not cut without a keyboard', () => {

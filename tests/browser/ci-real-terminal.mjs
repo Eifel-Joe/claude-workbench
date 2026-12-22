@@ -44,15 +44,28 @@ try {
             const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
             const page = await context.newPage();
             page.on('dialog', dialog => dialog.accept()); // ttyd's "leave this page?"
+            // Fitted again before looking: ttyd fits once with xterm.js's first
+            // renderer and then loads another one with narrower characters, so
+            // the columns would depend on when one asks.
             const terminal = () => page.evaluate(() => {
                 const term = document.getElementById('terminal-frame').contentWindow?.term;
-                return term && term.__claudeClipboard ? { size: term.options.fontSize, cols: term.cols } : null;
+                if (!term || !term.__claudeClipboard) return null;
+                term.fit();
+                return { size: term.options.fontSize, cols: term.cols };
             });
             // The terminal, once tmux has the same width.
-            const settled = (what, size) => until(`${engine}: ${what}`, async () => {
-                const now = await terminal();
-                return now && now.size === size && now.cols === tmuxColumns() ? now : null;
-            });
+            // Twice the same, or the first renderer might still be the one asked.
+            const settled = async (what, size) => {
+                let last = 0;
+                return until(`${engine}: ${what}`, async () => {
+                    const now = await terminal();
+                    if (!now || now.size !== size || now.cols !== tmuxColumns()) return null;
+                    const same = now.cols === last;
+                    last = now.cols;
+                    if (!same) await sleep(1000);
+                    return same ? now : null;
+                });
+            };
 
             await page.goto(url);
             const start = await settled('the terminal at 13 px', 13);

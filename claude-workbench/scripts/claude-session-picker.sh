@@ -68,7 +68,7 @@ is_narrow() {
 # Claude puts the terminal in raw mode and turns on mouse and keyboard reports.
 # When it dies without undoing that (crash, kill, out of memory), the menu never
 # saw Enter and showed nothing that was typed, so it looked frozen (ESJavadex,
-# ESJavadex/claude-code-ha@ef8f83cb, #32, #36). ESC c clears every mode at once,
+# ESJavadex/claude-code-ha@ef8f83cb). ESC c clears every mode at once,
 # in tmux too (screen_write_reset), so no list of modes can fall behind Claude;
 # it only does not leave the alternate screen, hence the first sequence.
 # In main() before each menu, not in show_banner(): a redraw while the choice is

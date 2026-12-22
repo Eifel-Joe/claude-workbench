@@ -165,7 +165,7 @@ wait "$picker"
 # --- after a crashed Claude ---
 
 # Claude puts the terminal in raw mode. If it dies there, the menu neither saw
-# Enter nor showed what was typed (ESJavadex/claude-code-ha#32, #36). The real
+# Enter nor showed what was typed (ESJavadex/claude-code-ha#32). The real
 # tmux is covered by tests/ci-boot-smoke.sh.
 mkdir "$tmp_dir/bin"
 cat > "$tmp_dir/bin/stty" << 'STUB_EOF'

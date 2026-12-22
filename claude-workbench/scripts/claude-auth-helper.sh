@@ -7,7 +7,8 @@
 # `echo "$code" | claude`. That cannot work: a code is only valid in the Claude
 # that showed its link (PKCE), and this one is a new process. Nobody was logged
 # in and the code ended up as the first message of the conversation (found and
-# measured by owine, owine/claude-terminal-home-assistant#703, #707). So do not
+# measured by owine, owine/claude-terminal-home-assistant#703 and
+# owine/claude-terminal-home-assistant#707). So do not
 # add a way to hand the code over here again.
 # No line wider than 45 cells: that is what a phone shows
 # (tests/test-auth-helper.sh).

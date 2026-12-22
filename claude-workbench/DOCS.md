@@ -399,7 +399,8 @@ this one directly.
 - If you have authentication issues, try logging out and back in
 - A login code only works in the Claude that showed its link. Paste it there; a
   code entered into another Claude becomes an ordinary message. **Claude
-  authentication helper** in the session picker lists the ways to open the link
+  authentication helper** in the session picker (on a phone: **Claude login
+  help**) lists the ways to open the link
   and to paste the code
 - `/config/auth-code.txt` is not used any more since 3.6.8. Delete the file if
   you still have it: it is part of every Home Assistant backup

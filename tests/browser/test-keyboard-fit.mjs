@@ -67,6 +67,15 @@ await withEngines(playwright, async (browser, engine) => {
     const zoomed = await look(page);
     assert.deepEqual([zoomed.bottom, zoomed.fits], [844, after.fits], `${engine}: zooming leaves the terminal alone`);
 
+    // Moved down completely, the panel is as high as without a keyboard. Closed
+    // from there, the height stays the same, but the home bar is back.
+    await keyboard(page, 508, { offsetTop: 336 });
+    const down = await look(page);
+    assert.deepEqual([down.bottom, down.padding], [844, '4px'], `${engine}: moved down completely`);
+    await keyboard(page, null);
+    const closed = await look(page);
+    assert.deepEqual([closed.bottom, closed.padding], [844, '34px'], `${engine}: closed from there`);
+
     // Turned with the keyboard open: 114 px would be left, too few to use.
     await keyboard(page, 508);
     await page.setViewportSize({ width: 844, height: 390 });

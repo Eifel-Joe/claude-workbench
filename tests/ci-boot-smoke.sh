@@ -612,7 +612,13 @@ picker_width 50
 wait_picker "50 columns" "$(rule 50)"
 wait_picker "typed, then turned" '(default: 1): 3'
 picker_width 45
+for _ in $(seq 1 20); do
+    grep -qF "$(rule 46)" <<< "$(picker_screen)" || break
+    sleep 1
+done
+wait_picker "back to 45 columns" "$(rule 45)"
 wait_picker "back to 45 columns" '(default: 1): 3'
+expect_unwrapped "back to 45 columns"
 picker_keys 'BSpace 5 Enter'
 wait_picker "login help" 'Enter your choice [1-2]:'
 expect_unwrapped "login help"

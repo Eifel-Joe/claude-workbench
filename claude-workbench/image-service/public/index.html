@@ -1365,13 +1365,15 @@
                 if (!room) return;
                 // iOS pans the layout viewport when an input takes focus.
                 window.scrollTo(0, 0);
+                // Before the height is compared: moved down completely, it is
+                // the same with and without a keyboard.
+                container.classList.toggle('above-keyboard', room.aboveKeyboard);
                 // Moving around while zoomed in fires these events too. Without
                 // a new height there is nothing to settle, and scrolling to the
                 // bottom would take away what is being read.
                 if (room.height === height) return;
                 height = room.height;
                 container.style.height = height + 'px';
-                container.classList.toggle('above-keyboard', room.aboveKeyboard);
 
                 // The keyboard animates, so the height arrives in steps. Pin to
                 // the bottom once it stops moving, rather than on every step -

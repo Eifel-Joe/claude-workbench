@@ -31,6 +31,7 @@
     var MIN_HEIGHT = 120;
     // Rounding must not look like a keyboard.
     var SLACK = 1;
+    var ZOOM_SLACK = 0.01;
 
     function usable(n) {
         return typeof n === 'number' && isFinite(n);
@@ -83,8 +84,12 @@
     function fit(own, outer) {
         var height = own.height * (own.scale || 1);
         if (!usable(height) || height < MIN_HEIGHT) return null;
-        if (outer && outer.height * (outer.scale || 1) < outer.windowHeight - SLACK) {
-            var room = outer.offsetTop + outer.height - outer.frameTop;
+        var scale = (outer && outer.scale) || 1;
+        if (outer && outer.height * scale < outer.windowHeight - SLACK) {
+            // Zoomed in, the visible part moves with every finger; the terminal
+            // would be refitted all the way. So the unzoomed height counts then.
+            var bottom = scale > 1 + ZOOM_SLACK ? outer.height * scale : outer.offsetTop + outer.height;
+            var room = bottom - outer.frameTop;
             if (usable(room) && room >= MIN_HEIGHT && room <= height) {
                 return { height: room, aboveKeyboard: true };
             }

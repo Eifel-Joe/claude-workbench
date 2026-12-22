@@ -11,6 +11,8 @@
   Fenster). `ci-real-terminal.mjs` prüft das Panel in der CI mit echtem ttyd und tmux.
 - Lokal grün: alle geänderten Einzelsuiten, Browser-Tests in Chromium und WebKit.
   unbestätigt bis CI: Boot-Test, `ci-real-terminal.mjs`, `test-production-run.sh` (jq fehlt lokal).
+- Opus-Review: kein Critical; zwei Important behoben (Abstand der Tastenleiste blieb nach ganz nach unten
+  geschobenem Ausschnitt stehen; `ci-real-terminal.mjs` verglich Spalten zweier xterm-Renderer), vier Minor behoben.
 - unbestätigt: was iOS am echten iPhone meldet, und der Abstand zur Home-Leiste bei offener Tastatur.
 
 ### Verworfen
