@@ -164,7 +164,8 @@ machine over SSH; the app turns that off (`get-clipboard off`).
 - When enabled, the app will look for a Claude Code install in `/data/npm/` and use it instead of the version baked into the image
 - Together with startup updates this keeps Claude Code current, which is what makes new models (e.g. Opus 5.5, Fable) available
 - Set it to `false` to stay on the version baked into the image
-- `claude` typed in the terminal starts the same version: on start, the app replaces an older or broken one that an earlier `claude update` left in `/data/home/.local/bin`. A newer one stays. The old program file is not deleted; the log names it, and you can remove it to save about 250 MB, also in every backup
+- If `/data/npm/` is empty, the app installs Claude Code there on the next start, also with `auto_update_claude_on_start: false`. Without a network the version from the image runs, and the next start tries again
+- `claude` typed in the terminal starts the same version: on start, the app replaces an older or broken one that an earlier `claude update` left in `/data/home/.local/bin`. A newer one stays. The old program file is not deleted; the log names it, and you can remove it to save about 250 MB of disk space
 
 ### Optional Startup Updates
 - **Default**: `auto_update_claude_on_start: true`
@@ -277,13 +278,17 @@ statusline: []
 
 Your OAuth credentials are stored in the app's private `/data` (under `/data/home/.claude`), not in `/config`, and persist across app updates and restarts, so you won't need to log in again. Credentials an older release left in `/config/claude-config` are copied into `/data` once on start; you can delete that folder afterwards.
 
-If you enable `use_persistent_claude`, install the persistent Claude Code version once from a shell inside the app:
+## Backups
 
-```bash
-NPM_CONFIG_PREFIX=/data/npm npm install -g @anthropic-ai/claude-code@latest --prefer-online
-```
+A Home Assistant backup of the app holds everything that belongs to you: the Claude and GitHub logins, history, settings, skills, plugins, packages from `persist-install`, pasted images and the app options. It also holds the app's own image, because Home Assistant builds the app on your device.
 
-After that, restarts will continue using the persistent version automatically.
+Left out is what can be downloaded again:
+
+- the persistent Claude Code in `/data/npm` (about 240 MB). Other npm programs you installed there yourself are left out too
+- versions an earlier `claude update` left in `.local/share/claude/versions`
+- caches (`/data/.cache`, `~/.claude/cache`)
+
+After a restore, the first start installs Claude Code again. Until that works, for example without a network, the Claude Code from the image runs.
 
 ## Usage
 

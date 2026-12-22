@@ -766,15 +766,29 @@ setup_persistent_claude() {
     export CLAUDE_BIN_LINK="$claude_link"
     export CLAUDE_NPM_SPEC="$claude_npm_spec"
 
-    if [ "$auto_update_claude_on_start" = "true" ]; then
-        bashio::log.info "Persistent Claude override: updating Claude Code in /data/npm..."
-        if run_with_timeout "$STARTUP_NPM_TIMEOUT" "Persistent Claude override: npm update" \
+    # /data/npm is left out of backups (backup_exclude in config.yaml), so after
+    # a restore it is gone. Without auto_update_claude_on_start nothing brought
+    # it back, and the image's older Claude ran for good. So a missing install
+    # is installed whatever that option says; half of one (program or
+    # package.json gone) counts as missing. One that is complete but does not
+    # start is left alone: on a slow device the version check below can hit its
+    # time limit with a working Claude, and every start would download it again.
+    # nsleigh, ESJavadex/claude-code-ha@c5cdfb47. tests/test-persistent-claude.sh.
+    local action=''
+    if [ ! -x "$persistent_bin" ] || [ ! -f "$persistent_package" ]; then
+        action='install'
+    elif [ "$auto_update_claude_on_start" = "true" ]; then
+        action='update'
+    fi
+    if [ -n "$action" ]; then
+        bashio::log.info "Persistent Claude override: $action of Claude Code in $persistent_root..."
+        if run_with_timeout "$STARTUP_NPM_TIMEOUT" "Persistent Claude override: npm $action" \
                 env NPM_CONFIG_PREFIX="$persistent_root" npm install -g "$claude_npm_spec" --prefer-online; then
-            bashio::log.info "Persistent Claude override: update completed"
+            bashio::log.info "Persistent Claude override: $action completed"
         else
             # A cut-off npm can leave /data/npm half-replaced, and later updates
             # may then keep failing; a fresh install is the way out.
-            bashio::log.warning "Persistent Claude override: update failed, continuing with existing version if present. If this keeps happening, delete /data/npm and restart the app to reinstall"
+            bashio::log.warning "Persistent Claude override: $action failed, continuing with existing version if present. If this keeps happening, delete $persistent_root and restart the app to reinstall"
         fi
     fi
 
@@ -801,8 +815,8 @@ setup_persistent_claude() {
         bashio::log.info "Persistent Claude override active: $claude_link -> $persistent_bin"
         bashio::log.info "  - Also overrode $native_bin_link (earlier on PATH than $claude_link)"
     else
-        bashio::log.warning "Persistent Claude override enabled but no working persistent Claude install found at $persistent_root"
-        bashio::log.warning "Install it manually once with: NPM_CONFIG_PREFIX=/data/npm npm install -g $claude_npm_spec"
+        bashio::log.warning "Persistent Claude override enabled but no working persistent Claude install found at $persistent_root; using the Claude Code from the app image"
+        bashio::log.warning "The next start tries again if it is missing. If it is there but does not start, delete $persistent_root and restart the app to reinstall"
     fi
 }
 

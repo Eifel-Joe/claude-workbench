@@ -71,6 +71,25 @@ schema:
   statusline:
     - str?
 
+# Left out of Home Assistant backups: only what can be downloaded again. Logins,
+# history, settings, plugins, persist-install packages and images stay in.
+# The Supervisor tests each pattern against the full path, from the right, and
+# skips a matching folder with all it holds (supervisor/apps/app.py,
+# _is_excluded_by_filter). So each one starts at the app's data folder, whose
+# name ends in the slug: 0e003122_claude_workbench, local_claude_workbench.
+#   npm: the persistent Claude Code; missing after a restore, run.sh installs it
+#   claude/versions: what `claude update` leaves (with and without XDG_DATA_HOME)
+#   .cache, home/.claude/cache: caches. Not home/.claude/plugins/cache: that is
+#     where Claude keeps the installed plugins.
+# (nsleigh, ESJavadex/claude-code-ha@c5cdfb47; heytcass,
+# heytcass/home-assistant-addons@b913b30d; tests/test-backup-exclude.sh)
+backup_exclude:
+  - "*_claude_workbench/npm"
+  - "*_claude_workbench/.local/share/claude/versions"
+  - "*_claude_workbench/home/.local/share/claude/versions"
+  - "*_claude_workbench/.cache"
+  - "*_claude_workbench/home/.claude/cache"
+
 # Volume mappings for file access
 map:
   # Home Assistant configuration, read-write, mounted at /config as before
