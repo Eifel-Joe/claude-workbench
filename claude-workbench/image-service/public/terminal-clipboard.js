@@ -237,8 +237,8 @@
     // and scopes (one or two characters) and the 43-character PKCE challenge;
     // more parameters may follow. So 44 or 45 characters; two more are allowed
     // for a longer first part, not any number, because a word glued on from the
-    // next row must not pass. (Short form: owine/claude-terminal-home-assistant#614,
-    // before that nsleigh, ESJavadex/claude-code-ha@257938e3.)
+    // next row must not pass. (Short form: owine's fork, PR #614; nsleigh,
+    // ESJavadex/claude-code-ha@257938e3.)
     var LOGIN_CODE_MIN = 44;
     var LOGIN_CODE = /^[A-Za-z0-9_-]{44,47}$/;
     var LOGIN_URL = new RegExp('^https://(?:claude\\.ai|claude\\.com|console\\.anthropic\\.com|' +

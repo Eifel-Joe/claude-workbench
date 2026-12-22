@@ -107,7 +107,7 @@ run_with_timeout() {
 # held startup forever and the panel stayed blank. Fix: inside this command
 # substitution only, a curl function adds --max-time; curl ends itself, bashio
 # reports a failed call, the default applies. bashio caches no failure, so every
-# later read would wait again (13 reads); a read that ran into the limit leaves
+# later read would wait again (14 reads); a read that ran into the limit leaves
 # a marker file - a variable would be lost, read_option always runs in $(...) -
 # and later reads take their default at once. main removes the marker. A fast
 # failure leaves none: every read tries on its own, as before. Told by the
@@ -1462,6 +1462,23 @@ init_auto_continue() {
     fi
 }
 
+# Tell the image service whether to post Claude's login link as a Home Assistant
+# notification (login-notifier.js). Every Home Assistant user sees it, so an
+# option that cannot be read counts as off, not as config.yaml's default: it may
+# have been switched off on purpose. tests/test-login-notification-option.sh.
+export_login_notification() {
+    local value
+    value=$(read_option 'login_notification' '')
+    if [ -z "$value" ]; then
+        bashio::log.warning "login_notification could not be read; Claude's login link is only shown in the terminal this time"
+    fi
+    if [ "$value" = true ]; then
+        export LOGIN_NOTIFICATION=true
+    else
+        export LOGIN_NOTIFICATION=false
+    fi
+}
+
 # Start image upload service
 start_image_service() {
     local image_port=7680
@@ -1480,6 +1497,7 @@ start_image_service() {
     export IMAGE_SERVICE_PORT="${image_port}"
     export TTYD_PORT="${ttyd_port}"
     export UPLOAD_DIR="${upload_dir}"
+    export_login_notification
 
     # Check if server.js exists
     if [ ! -f "${server_file}" ]; then

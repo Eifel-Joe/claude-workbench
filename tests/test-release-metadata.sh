@@ -347,6 +347,13 @@ grep -qE '^  statusline: \[\]\s*$' "$addon_dir/config.yaml" || \
 sed -n '/^schema:/,/^[a-z]/p' "$addon_dir/config.yaml" | grep -A1 -E '^  statusline:\s*$' | \
     grep -qE '^    - str\?\s*$' || fail "config.yaml schema needs 'statusline:' as a list of 'str?'"
 
+# Claude's login link as a notification (p23): on by default, can be turned off,
+# because every Home Assistant user sees it.
+grep -qE '^  login_notification: true\s*$' "$addon_dir/config.yaml" || \
+    fail "config.yaml options need 'login_notification: true'"
+grep -qE '^  login_notification: bool\?\s*$' "$addon_dir/config.yaml" || \
+    fail "config.yaml schema needs 'login_notification: bool?'"
+
 # The panel header shows the version the Supervisor passes to the build. The ARG
 # comes after the last download: a build argument in front of them would make
 # every release download everything again.

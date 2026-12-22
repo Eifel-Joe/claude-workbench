@@ -32,6 +32,9 @@ configuration:
   auto_continue:
     name: "Nach Nutzungslimit automatisch weitermachen"
     description: "Meldet Claude ein Nutzungslimit, tippt die App eine Minute nach dem Reset „continue“ in die Claude-Sitzung. Claude arbeitet dann ohne Aufsicht weiter, auch mit „Ohne Rückfragen ausführen“. Zur Laufzeit mit dem Knopf ⏩ oder `auto-continue on|off` umschaltbar; nach einem Neustart gilt wieder diese Einstellung."
+  login_notification:
+    name: "Login-Link als Benachrichtigung"
+    description: "Wartet Claude auf eine Anmeldung, erscheint der Login-Link als Benachrichtigung in Home Assistant und verschwindet danach wieder. Alle Benutzer von Home Assistant sehen sie; Zugriff auf dein Claude-Konto gibt der Link nicht. Aus: Der Link steht nur im Terminal."
   home_assistant_plugin:
     name: "Home-Assistant-Plugin für Claude"
     description: "Installiert das mitgelieferte Plugin homeassistant-config von ESJavadex: Claude kennt die aktuelle Home-Assistant-Syntax, prüft jede bearbeitete YAML-Datei und bekommt /ha-check, /ha-upgrade und /ha-find-duplicates. Aus: Plugin wird deaktiviert; auch /plugin kann es abschalten, ein App-Update behält das bei."
