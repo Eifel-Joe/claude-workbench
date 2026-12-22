@@ -199,7 +199,8 @@ grep -q "image.source=\"$new_repo_url\"" "$dockerfile" || \
     fail "Dockerfile image.source label does not point to $new_repo_url"
 
 # The app calls itself Claude Workbench. "Claude Terminal" stays only where the
-# old app is meant ("another Claude Terminal Pro app", the takeover code).
+# old app is meant ("another Claude Terminal Pro app", the takeover code), or
+# where a credit names owine's repository.
 # Case-insensitive, so an identifier like "claude-terminal:" is caught too; a
 # missing path would make grep fail and the check pass without looking.
 self_name_paths=("$addon_dir/run.sh" "$addon_dir/scripts" \
@@ -208,7 +209,7 @@ for p in "${self_name_paths[@]}"; do
     [ -e "$p" ] || fail "$p is missing; the self-name check would look at nothing"
 done
 if grep -rniE 'claude[- ]terminal' "${self_name_paths[@]}" --exclude-dir=app-migration | \
-        grep -v 'Claude Terminal Pro app'; then
+        grep -vE 'Claude Terminal Pro app|owine/claude-terminal-home-assistant#'; then
     fail "the app still calls itself Claude Terminal (see lines above)"
 fi
 grep -q '"name": "claude-workbench-image-service"' "$addon_dir/image-service/package.json" || \

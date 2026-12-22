@@ -104,7 +104,7 @@ jobs:
           npm ci --ignore-scripts
           npx playwright install --with-deps chromium webkit
 
-      - name: Real touch taps send keys, the header fits every width
+      - name: Key bar, header, on-screen keyboard and text size
         working-directory: tests/browser
         run: npm test
 
@@ -157,3 +157,20 @@ jobs:
       - name: Boot the image against a silent, then an answering Supervisor
         if: matrix.arch == 'amd64'
         run: tests/ci-boot-smoke.sh local/claude-workbench:ci
+
+      # The browser job stands in for the terminal; here the panel runs with the
+      # image's own ttyd and tmux.
+      - uses: actions/setup-node@v7
+        if: matrix.arch == 'amd64'
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: tests/browser/package-lock.json
+
+      - name: Text size with the real terminal (Chromium, WebKit)
+        if: matrix.arch == 'amd64'
+        working-directory: tests/browser
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium webkit
+          node ci-real-terminal.mjs local/claude-workbench:ci

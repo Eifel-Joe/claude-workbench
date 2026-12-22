@@ -24,6 +24,9 @@
 # Claude in the image (p23). The last two starts have /data as a restored backup
 # leaves it, without /data/npm: once without internet, once with (p09).
 #
+# 3.6.8: the third start opens the session picker at 80 columns, as it is drawn
+# before a browser connects, and makes the window as narrow as a phone (n57).
+#
 # Approach from heytcass (d50e6c0d, heytcass/home-assistant-addons#139: boot
 # without a Supervisor) and unsnow-iac (4eaad373: run `claude --version` to
 # catch musl loader errors).
@@ -557,6 +560,71 @@ log=$(docker logs "$name" 2>&1)
 grep -q 'Posted the login link as a Home Assistant notification' <<< "$log" || fail "posting the login link was not logged"
 if grep -q 'oauth/authorize' <<< "$log"; then
     fail "the app log contains a login link"
+fi
+
+# n57: the session picker in the real tmux, first 80 columns wide, then as
+# narrow as a phone.
+picker_screen() {
+    in_container 'tmux capture-pane -p -t claude:picker' 2>/dev/null || true
+}
+picker_keys() {
+    in_container "tmux send-keys -t claude:picker $1"
+}
+picker_width() {
+    in_container "tmux resize-window -t claude:picker -x $1 -y 40"
+}
+# wait_picker WHAT TEXT - until TEXT is on the screen.
+wait_picker() {
+    for _ in $(seq 1 40); do
+        if grep -qF -- "$2" <<< "$(picker_screen)"; then
+            return 0
+        fi
+        sleep 1
+    done
+    fail "session picker, $1: no '$2' on the screen: $(picker_screen)"
+}
+# tmux joins wrapped rows with -J: as many rows as without means none wrapped.
+expect_unwrapped() {
+    [ "$(picker_screen | wc -l)" = "$(in_container 'tmux capture-pane -pJ -t claude:picker' | wc -l)" ] || \
+        fail "session picker, $1: a line wraps: $(picker_screen)"
+}
+rule() {
+    printf '═%.0s' $(seq 1 "$1")
+}
+in_container 'tmux new-window -d -t claude: -n picker /usr/local/bin/claude-session-picker && tmux resize-window -t claude:picker -x 80 -y 40'
+wait_picker "80 columns" '(default: 1):'
+wait_picker "80 columns" '╔'
+picker_width 45
+wait_picker "45 columns" "Session Picker"
+wait_picker "45 columns" "  1) 🆕 New session (default)"
+wait_picker "45 columns" '(default: 1):'
+if grep -q '╔' <<< "$(picker_screen)"; then
+    fail "session picker, 45 columns: still the wide frame: $(picker_screen)"
+fi
+expect_unwrapped "45 columns"
+echo "Session picker at 45 columns:"
+picker_screen
+# Typed, then turned: the 3 is still there, and can still be taken back.
+picker_keys 3
+wait_picker "typed" '(default: 1): 3'
+picker_width 50
+wait_picker "50 columns" "$(rule 50)"
+wait_picker "typed, then turned" '(default: 1): 3'
+picker_width 45
+wait_picker "back to 45 columns" '(default: 1): 3'
+picker_keys 'BSpace 5 Enter'
+wait_picker "login help" 'Enter your choice [1-2]:'
+expect_unwrapped "login help"
+picker_keys '2 Enter'
+wait_picker "back from the login help" '(default: 1):'
+exit_number=$(picker_screen | sed -n 's/^ *\([0-9]\)) ❌ Exit.*/\1/p')
+picker_keys "$exit_number Enter"
+for _ in $(seq 1 20); do
+    in_container 'tmux list-windows -t claude -F "#{window_name}"' | grep -x picker > /dev/null || break
+    sleep 1
+done
+if in_container 'tmux list-windows -t claude -F "#{window_name}"' | grep -x picker > /dev/null; then
+    fail "session picker: Exit ($exit_number) did not end it: $(picker_screen)"
 fi
 
 # p24: who may open the panel and the terminal. Prints the HTTP status of the
