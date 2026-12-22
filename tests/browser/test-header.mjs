@@ -46,13 +46,17 @@ try {
         const browser = await engine.launch();
         try {
             const page = await browser.newPage();
-            for (const [shown, label] of [['3.6.7', ' 3.6.7'], ['', ' (local build)']]) {
+            // The second is about as wide as interface fonts get.
+            for (const [shown, label, font] of [['3.6.7', ' 3.6.7', 'sans-serif'], ['3.6.7', ' 3.6.7', "Verdana, 'DejaVu Sans'"],
+                ['', ' (local build)', 'sans-serif']]) {
                 version = shown;
-                for (const width of [320, 360, 390, 700, 701, 820, 1280]) {
+                for (const width of [320, 360, 390, 700, 701, 760, 820, 1280]) {
                     for (const withLink of [false, true]) {
-                        const at = `${engine.name()} ${width}px, version '${shown}', link button ${withLink}`;
+                        const at = `${engine.name()} ${width}px, version '${shown}', ${font}, link button ${withLink}`;
                         await page.setViewportSize({ width, height: 700 });
                         await page.goto(`http://127.0.0.1:${server.address().port}/`);
+                        // Fonts differ by system, the layout must not depend on them.
+                        await page.addStyleTag({ content: `* { font-family: ${font} !important; }` });
                         await page.waitForFunction(() => document.getElementById('app-version').textContent !== '');
                         await page.waitForFunction(() => !document.querySelector('#auto-continue-btn .btn-short').textContent.includes('?'));
                         await page.evaluate(on => { document.getElementById('link-btn').style.display = on ? '' : 'none'; }, withLink);
@@ -63,10 +67,9 @@ try {
                         assert.ok(got.overflow <= 0, `${at}: ${got.overflow}px too wide`);
                         assert.ok(got.height <= 52, `${at}: header is ${got.height}px high`);
                         assert.equal(got.titleShown, width > 700, at);
-                        // With the link button there is no room for it at the
-                        // smallest desktop widths; it comes back when the link
-                        // is gone.
-                        if (width > 700 && shown && (!withLink || width >= 820)) {
+                        // Just above 700 px the link button can leave less room
+                        // than the version needs; it is only there with a link.
+                        if (width > 700 && shown && (!withLink || width >= 760)) {
                             assert.ok(got.versionReadable, `${at}: version cut off`);
                         }
                     }

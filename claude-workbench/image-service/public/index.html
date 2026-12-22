@@ -45,12 +45,26 @@
             font-size: 14px;
             font-weight: 500;
             color: #ccc;
-            /* Between 700 px and the full width the title gives way, from its
-               end: the version comes first and stays readable. */
-            white-space: nowrap;
+            /* Where the title does not fit next to the buttons, first the
+               tagline gives way, then the name; the version stays readable. */
+            display: flex;
+            white-space: pre;
+            overflow: hidden;
+            min-width: 0;
+        }
+
+        #header-title > * {
             overflow: hidden;
             text-overflow: ellipsis;
-            min-width: 0;
+            flex: 0 1 auto;
+        }
+
+        #header-title > #app-version {
+            flex-shrink: 0;
+        }
+
+        #header-title > #app-tagline {
+            flex-shrink: 100000;
         }
 
         #header-actions {
@@ -525,7 +539,7 @@
 <body>
     <div id="container">
         <div id="header">
-            <div id="header-title">Claude Workbench<span id="app-version"></span> - Voice & image support</div>
+            <div id="header-title"><span>Claude Workbench</span><span id="app-version"></span><span id="app-tagline"> - Voice & image support</span></div>
             <div id="header-actions">
                 <span id="status"></span>
                 <button id="auto-continue-btn" class="header-btn" title="Auto-continue after a usage limit" data-enabled="">
