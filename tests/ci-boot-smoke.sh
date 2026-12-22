@@ -14,6 +14,11 @@
 # the Home Assistant plugin gets installed (p19) and the status line reads Home
 # Assistant through http://supervisor with the token (p18).
 #
+# 3.6.6: the network has the Supervisor's real addresses, so the third start
+# also shows who may open the panel and the terminal (p24). The first start has
+# a venv.py lying in /config (n53) and asks the real tmux about the clipboard
+# (n52); the last one finds an old `claude update` (p25).
+#
 # Approach from heytcass (d50e6c0d, heytcass/home-assistant-addons#139: boot
 # without a Supervisor) and unsnow-iac (4eaad373: run `claude --version` to
 # catch musl loader errors).
@@ -110,12 +115,38 @@ ln -s /usr/bin/python3 "$data/packages/python/venv/bin/python3"
 : > "$site/REQUESTED"
 printf 'not a library\n' > "$data/packages/lib/libstdc++.so.6"
 
+# n53: what another app could put into /config. Building the venv from there
+# without python -I runs it instead of Python's own module.
+printf 'open("/data/hijacked", "w").close()\n' > "$config/venv.py"
+# n52: a program in the pane that writes the clipboard, or asks for it and
+# notes the answer (a terminal answers on the program's input).
+cat > "$work/osc52.py" << 'EOF'
+import base64, os, select, sys, tty
+mode, path = sys.argv[1:]
+if mode == "write":
+    os.write(1, b"\033]52;c;" + base64.b64encode(b"written by OSC 52") + b"\007")
+    open(path, "wb").close()
+else:
+    tty.setraw(0)
+    os.write(1, b"\033]52;c;?\007")
+    answer = os.read(0, 4096) if select.select([0], [], [], 3)[0] else b""
+    with open(path + ".new", "wb") as out:
+        out.write(answer)
+    os.rename(path + ".new", path)
+EOF
+
 # --- 3. Boot against a Supervisor that never answers --------------------------
 
+# Home Assistant's network as the Supervisor creates it (supervisor/const.py,
+# supervisor/docker/network.py): the Supervisor, and with it ingress, at
+# 172.30.32.2, apps in 172.30.33.0/24, the host at the gateway address.
+supervisor_ip=172.30.32.2
+gateway_ip=172.30.32.1
+docker network create --subnet 172.30.32.0/23 --ip-range 172.30.33.0/24 \
+    --gateway "$gateway_ip" "$network" >/dev/null
 # The app reaches the Supervisor as http://supervisor (bashio's default). This
 # one accepts every connection on port 80 and never sends a byte back.
-docker network create "$network" >/dev/null
-docker run -d --name "$silent" --network "$network" --network-alias supervisor \
+docker run -d --name "$silent" --network "$network" --ip "$supervisor_ip" --network-alias supervisor \
     --entrypoint node "$image" \
     -e "require('net').createServer(() => {}).listen(80)" >/dev/null
 # Wait until it listens: a read that finds the port closed fails at once and
@@ -140,7 +171,7 @@ wait_listening
 boot() {
     local up=false
     docker run -d --name "$name" --network "$network" "$@" \
-        -v "$data:/data" -v "$config:/config" "$image" >/dev/null
+        -v "$data:/data" -v "$config:/config" -v "$work/osc52.py:/osc52.py:ro" "$image" >/dev/null
     for _ in $(seq 1 90); do
         if [ "$(docker inspect -f '{{.State.Running}}' "$name")" != "true" ]; then
             fail "the container stopped during startup"
@@ -197,6 +228,63 @@ grep -q 'Status line: a data takeover offer is open or could not be checked' <<<
     fail "the status line step did not skip while the takeover check was undecided"
 in_container "[ ! -f /data/home/.claude/settings.json ] || ! jq -e 'has(\"statusLine\")' /data/home/.claude/settings.json" || \
     fail "a status line was written although the Supervisor did not answer"
+
+# n53: the venv above was built by run.sh, which must not have run /config/venv.py.
+in_container '[ ! -e /data/hijacked ]' || fail "startup ran /config/venv.py while building the venv"
+# The same by hand, the way a user does it: from /config, without a venv.
+in_container 'rm -rf /data/packages/python/venv && cd /config && persist-install --python six' > /dev/null || \
+    fail "persist-install --python six failed in /config"
+in_container '[ ! -e /data/hijacked ]' || fail "persist-install ran /config/venv.py"
+in_container "/data/packages/python/venv/bin/python -c 'import six'" || \
+    fail "persist-install --python did not install six"
+# Without -I this Python does run it; otherwise the checks above prove nothing.
+in_container 'cd /config && python3 -m venv /tmp/hijack-check; [ -e /data/hijacked ]' || \
+    fail "the planted /config/venv.py does not work, so its absence proves nothing"
+in_container 'rm -f /data/hijacked'
+
+# n52: clipboard writes reach tmux (/copy), reads stay unanswered.
+[ "$(in_container 'tmux show -gv set-clipboard')" = on ] || fail "tmux set-clipboard is not on"
+get_clipboard=$(in_container 'tmux show -gv get-clipboard') || fail "tmux does not know get-clipboard"
+[ "$get_clipboard" = off ] || fail "tmux get-clipboard is '$get_clipboard', expected off"
+# in_pane MODE - run osc52.py in a window of the session, wait until it is done.
+in_pane() {
+    in_container "rm -f /data/osc52-$1; tmux new-window -d -t claude: 'python3 -I /osc52.py $1 /data/osc52-$1'"
+    for _ in $(seq 1 10); do
+        in_container "[ -e /data/osc52-$1 ]" && return 0
+        sleep 1
+    done
+    fail "osc52.py $1 did not finish in a tmux window"
+}
+in_pane write
+sleep 1
+[ "$(in_container 'tmux show-buffer')" = 'written by OSC 52' ] || \
+    fail "an OSC 52 write did not reach tmux; /copy would not work"
+in_pane read
+answer=$(in_container 'cat /data/osc52-read' | od -An -c)
+[ -z "$answer" ] || fail "tmux told a program in the pane what was copied last: $answer"
+# With tmux's own default the same question is answered.
+in_container 'tmux set -g get-clipboard buffer'
+in_pane read
+in_container '[ -s /data/osc52-read ]' || \
+    fail "tmux does not answer with get-clipboard buffer either, so the check above proves nothing"
+in_container 'tmux set -g get-clipboard off; rm -f /data/osc52-read /data/osc52-write'
+
+# n53: run.sh runs in /, the terminal opens in /config - also when the session
+# ended and the wrapper creates it again (ttyd runs it in /, on a terminal).
+pane_folder() {
+    in_container "tmux display-message -p -t claude '#{pane_current_path}'" 2>/dev/null || true
+}
+[ "$(pane_folder)" = /config ] || fail "the terminal opens in '$(pane_folder)', expected /config"
+main_cwd=$(in_container 'readlink /proc/$(pgrep -o -x ttyd)/cwd')
+[ "$main_cwd" = / ] || fail "ttyd runs in '$main_cwd', expected /"
+in_container 'tmux kill-session -t claude'
+docker exec -d -t -w / -e HOME=/data/home -e CLAUDE_LAUNCH_CMD='sleep 300' "$name" /usr/local/bin/tmux-claude
+for _ in $(seq 1 10); do
+    [ -z "$(pane_folder)" ] || break
+    sleep 1
+done
+[ "$(pane_folder)" = /config ] || \
+    fail "the session the wrapper creates opens in '$(pane_folder)', expected /config"
 
 # --- 5. Second start: a broken library copy, no release change (n10) ----------
 
@@ -294,7 +382,7 @@ in_container 'rm -f /data/packages/bin/node /data/packages/bin/curl /data/plante
 # The real bashio meets options that are missing (remote_control_session_name,
 # the package lists): no "null" may come of them.
 docker rm -f "$name" "$silent" >/dev/null
-docker run -d --name "$silent" --network "$network" --network-alias supervisor \
+docker run -d --name "$silent" --network "$network" --ip "$supervisor_ip" --network-alias supervisor \
     -e FAKE_OPTIONS='{"auto_launch_claude":true,"remote_control":true,"home_assistant_plugin":true,"statusline":[]}' \
     -v "$tests_dir/ci-fake-supervisor.js:/fake-supervisor.js:ro" \
     --entrypoint node "$image" /fake-supervisor.js >/dev/null
@@ -355,10 +443,89 @@ if grep -q ' no-token$' <<< "$requests"; then
     fail "a request reached the Supervisor without the token: $requests"
 fi
 
-# A restart with nothing changed leaves the plugin alone.
+# p24: who may open the panel and the terminal. Prints the HTTP status of the
+# page and of a WebSocket to the terminal, e.g. "200 101".
+probe='
+const http = require("http");
+const [, host] = process.argv;
+const options = { host, port: 7680, timeout: 5000 };
+const ask = (extra) => new Promise((done) => {
+    const req = http.request({ ...options, ...extra });
+    req.on("upgrade", (res, socket) => { socket.destroy(); done(res.statusCode); });
+    req.on("response", (res) => { res.resume(); done(res.statusCode); });
+    req.on("timeout", () => req.destroy(new Error("timeout")));
+    req.on("error", (err) => done(err.code || err.message));
+    req.end();
+});
+(async () => {
+    const page = await ask({ path: "/" });
+    const socket = await ask({ path: "/terminal/ws", headers: {
+        Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13",
+        "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==", "Sec-WebSocket-Protocol": "tty" } });
+    console.log(page, socket);
+    process.exit(0);
+})();'
+other_app_ip=172.30.33.200
+app_ip_of() {
+    docker inspect -f "{{(index .NetworkSettings.Networks \"$network\").IPAddress}}" "$name"
+}
+# expect_access WHO EXPECTED COMMAND... - COMMAND runs node with the probe.
+expect_access() {
+    local who="$1" expected="$2" got
+    shift 2
+    got=$("$@" 2>&1) || fail "the access check from $who did not run: $got"
+    [ "$got" = "$expected" ] || fail "access from $who: got '$got', expected '$expected'"
+}
+expect_only_ingress() {
+    local app_ip
+    app_ip=$(app_ip_of)
+    # Ingress first: a guard that only holds until the proxy's first request
+    # would show here.
+    expect_access "ingress ($supervisor_ip)" "200 101" docker exec "$silent" node -e "$probe" "$app_ip"
+    expect_access "the container itself" "200 101" docker exec "$name" node -e "$probe" 127.0.0.1
+    expect_access "another app ($other_app_ip)" "403 403" docker run --rm --network "$network" \
+        --ip "$other_app_ip" --entrypoint node "$image" -e "$probe" "$app_ip"
+    expect_access "the host ($gateway_ip)" "403 403" docker run --rm --network host \
+        --entrypoint node "$image" -e "$probe" "$app_ip"
+    log=$(docker logs "$name" 2>&1)
+    for address in "$other_app_ip" "$gateway_ip"; do
+        [ "$(grep -c "Refused a connection from $address: only Home Assistant ingress may connect" <<< "$log")" = 1 ] || \
+            fail "expected exactly one log line for the refused address $address"
+    done
+}
+expect_only_ingress
+
+# p25: nothing to replace so far, so nothing may have been said or changed.
+if grep -q 'claude in the terminal led to' <<< "$log"; then
+    fail "a fresh install's claude link was replaced"
+fi
+# What an old `claude update` leaves behind, for the next start to find.
+# The broken libstdc++ copy from section 5 goes: a login shell would load it.
+in_container 'rm -f /data/packages/lib/libstdc++.so.6'
+docker exec -i "$name" sh -c 'mkdir -p /data/old-claude && cat > /data/old-claude/2.0.0 &&
+    chmod 755 /data/old-claude/2.0.0 && ln -sfn /data/old-claude/2.0.0 /data/home/.local/bin/claude' << 'EOF'
+#!/bin/sh
+echo '2.0.0 (Claude Code)'
+EOF
+
+# A restart with nothing changed leaves the plugin alone. The switch for local
+# runs must not open an app that has a Supervisor (p24).
 docker rm -f "$name" >/dev/null
-boot -e SUPERVISOR_TOKEN=ci-token
-grep -q 'Home Assistant plugin: 2.1.4, home_assistant_plugin=true, nothing to do' <<< "$(docker logs "$name" 2>&1)" || \
+boot -e SUPERVISOR_TOKEN=ci-token -e DEV_ALLOW_ANY_CLIENT=1
+log=$(docker logs "$name" 2>&1)
+grep -q 'Home Assistant plugin: 2.1.4, home_assistant_plugin=true, nothing to do' <<< "$log" || \
     fail "a restart without changes touched the Home Assistant plugin again"
+grep -q 'DEV_ALLOW_ANY_CLIENT is ignored' <<< "$log" || \
+    fail "DEV_ALLOW_ANY_CLIENT was not reported as ignored"
+expect_only_ingress
+
+# p25: the old version no longer stands in front of the app's Claude.
+native=$(in_container 'readlink /data/home/.local/bin/claude')
+[ "$native" = /usr/local/bin/claude ] || fail "the old claude link still leads to '$native'"
+grep -q 'claude in the terminal led to the older version 2\.0\.0 (/data/old-claude/2\.0\.0)' <<< "$log" || \
+    fail "replacing the old claude was not logged"
+in_container '[ -f /data/old-claude/2.0.0 ]' || fail "the old claude file was deleted"
+typed=$(in_container "timeout 60 bash -lc 'claude --version'") || fail "claude in a login shell failed: $typed"
+[ "$typed" = "$claude_out" ] || fail "claude in the terminal is '$typed', the app's is '$claude_out'"
 
 echo "Boot smoke test passed"
