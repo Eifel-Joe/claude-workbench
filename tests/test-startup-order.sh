@@ -42,6 +42,15 @@ done
 [ "$(line_of setup_persistent_claude)" -lt "$(line_of run_health_check)" ] || \
     fail "the health check must run after setup_persistent_claude, on the Claude the session uses"
 
+# The old-Claude check compares with the Claude the session uses, and may take
+# up to two time limits: after setup_persistent_claude, so after the panel; the
+# health check then tests what `claude` in the terminal starts.
+[ -n "$(line_of relink_stale_native_claude)" ] || fail "main() does not call relink_stale_native_claude"
+[ "$(line_of setup_persistent_claude)" -lt "$(line_of relink_stale_native_claude)" ] || \
+    fail "relink_stale_native_claude must run after setup_persistent_claude"
+[ "$(line_of relink_stale_native_claude)" -lt "$(line_of run_health_check)" ] || \
+    fail "relink_stale_native_claude must run before the health check"
+
 # Alpine release change: stale library copies leave LD_LIBRARY_PATH before
 # node (the image service) starts; the warning about the rest comes after the
 # package installs, which refresh the copies of the configured packages.
@@ -89,6 +98,36 @@ done
 # found line would read as "not there".
 if sed -n '/^start_web_terminal() {/,/^}/p' "$run_sh" | grep 'start_image_service' > /dev/null; then
     fail "start_web_terminal still starts the image service"
+fi
+
+# The image's WORKDIR is /config, which other apps and Samba users can write to.
+# A step that runs there may pick up what someone put there: `python3 -m venv`
+# imports modules from the current folder (owine's fork, PR #531). So every step
+# of main() must see / as its folder. All functions of run.sh are replaced by a
+# recorder; a step that is not one of them fails as "command not found".
+tmp_dir=$(mktemp -d)
+trap 'rm -rf "$tmp_dir"' EXIT
+mkdir "$tmp_dir/config"
+(
+    cd "$tmp_dir/config"
+    bashio::log.info() { :; }
+    # shellcheck disable=SC2034  # read by the sourced run.sh
+    CLAUDE_RUN_SH_SKIP_MAIN=true
+    # shellcheck disable=SC2034  # read by the sourced run.sh
+    OPTION_READ_GAVE_UP="$tmp_dir/options-unanswered"
+    # shellcheck source=/dev/null
+    source "$run_sh"
+    while read -r _ _ name; do
+        case "$name" in main|bashio::*|fail|line_of) continue ;; esac
+        eval "$name() { printf '%s|%s\n' '$name' \"\$PWD\" >> '$tmp_dir/steps'; }"
+    done < <(declare -F)
+    main
+) || fail "main() failed with every step replaced by a recorder"
+steps=$(printf '%s\n' "$main_body" | grep -cE '^    [a-z_]+$')
+[ "$(wc -l < "$tmp_dir/steps")" -eq "$steps" ] || \
+    fail "main() has $steps steps, recorded: $(tr '\n' ' ' < "$tmp_dir/steps")"
+if grep -v '|/$' "$tmp_dir/steps" >&2; then
+    fail "these steps of main() do not run in /"
 fi
 
 echo "Startup order suite passed"

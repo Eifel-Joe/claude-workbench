@@ -6,6 +6,7 @@
  * gets wrong (selection copy, OSC 52) plus the insecure-origin fallback.
  */
 
+const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
 
@@ -1338,6 +1339,141 @@ test('a failing lookup still opens the URL the addon asked for', () => {
 
     env.win.open().location.href = 'https://claude.ai/code/artifact';
     assert.strictEqual(env.state.windows[0].location.href, 'https://claude.ai/code/artifact');
+});
+
+// --- Control characters ---------------------------------------------------
+// "ESC[201~" ends bracketed paste, so a program that puts it plus a CR on the
+// clipboard gets its text run as a command on the next paste (owine's fork,
+// PR #542; nsleigh, ESJavadex/claude-code-ha@d0ffb2c0).
+const HOSTILE = 'x\u001b[201~\rrm -rf /\u007f\u009b';
+const CLEANED = 'x[201~rm -rf /';
+const osc52 = (text) => `c;${Buffer.from(text, 'utf8').toString('base64')}`;
+
+test('control characters are removed, tab, line feed and all other text stay', () => {
+    const clean = bridge.sanitizeForClipboard;
+    assert.strictEqual(clean('a\tb\nc'), 'a\tb\nc');
+    assert.strictEqual(clean(HOSTILE), CLEANED);
+    assert.strictEqual(clean('a\r\nb'), 'a\nb');
+    assert.strictEqual(clean('žltý kôň — ok 🏠'), 'žltý kôň — ok 🏠');
+    for (let code = 0; code < 0xa1; code++) {
+        const char = String.fromCharCode(code);
+        const control = (code < 0x20 && char !== '\t' && char !== '\n') || (code >= 0x7f && code <= 0x9f);
+        assert.strictEqual(clean(char), control ? '' : char, `U+${code.toString(16)}`);
+    }
+});
+
+test('/copy (OSC 52) writes cleaned text, through the clipboard API and the textarea', async () => {
+    const api = makeWindow({ clipboardApi: true });
+    bridge.install(api.win);
+    api.osc(52, osc52(HOSTILE));
+    await tick();
+    assert.deepStrictEqual(api.state.clipboardWrites, [CLEANED]);
+
+    const http = makeWindow({ clipboardApi: false });
+    bridge.install(http.win);
+    http.osc(52, osc52(HOSTILE));
+    await tick();
+    assert.deepStrictEqual(http.state.execCommandCopies, [CLEANED]);
+
+    const rejected = makeWindow({ clipboardApi: true, clipboardRejects: true });
+    bridge.install(rejected.win);
+    rejected.osc(52, osc52(HOSTILE));
+    await tick();
+    await tick();
+    assert.deepStrictEqual(rejected.state.execCommandCopies, [CLEANED]);
+});
+
+test('a mouse selection and the copy button write cleaned text', async () => {
+    const env = makeWindow({ clipboardApi: true, buffer: [HOSTILE] });
+    const controller = bridge.install(env.win);
+    env.termElement.dispatch('mousedown');
+    env.selectText(HOSTILE);
+    env.win.dispatch('mouseup');
+    await tick();
+    await controller.copy('screen');
+    await controller.copyTextDirect(HOSTILE);
+    assert.deepStrictEqual(env.state.clipboardWrites, [CLEANED, CLEANED, CLEANED]);
+});
+
+test('text of control characters only leaves the clipboard alone, without a warning', async () => {
+    const refusals = [];
+    const env = makeWindow({ clipboardApi: true });
+    bridge.install(env.win, { onRefused: (text) => refusals.push(text) });
+    env.osc(52, osc52('\u001b\r\u0007'));
+    await tick();
+    assert.deepStrictEqual(env.state.clipboardWrites, []);
+    assert.deepStrictEqual(env.state.execCommandCopies, []);
+    assert.deepStrictEqual(refusals, []);
+});
+
+// The page has copy paths of its own next to the bridge. They sit in an inline
+// script, so they are cut out by name and run against a small DOM.
+function pagePart(pattern) {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'claude-workbench',
+        'image-service', 'public', 'index.html'), 'utf8').replace(/\r\n/g, '\n');
+    const match = html.match(pattern);
+    assert.ok(match, `index.html has no ${pattern}`);
+    return match[0];
+}
+
+function runPage(code, result, { clipboard, transcript = '' }) {
+    const seen = { written: [], copied: [] };
+    const area = { style: {}, value: '', select() { seen.selected = area.value; } };
+    const scope = {
+        window: { ClaudeTerminalClipboard: bridge },
+        ClaudeTerminalClipboard: bridge,
+        navigator: clipboard === 'none' ? {} : { clipboard: { writeText: async (t) => {
+            if (clipboard === 'rejects') throw new Error('denied');
+            seen.written.push(t);
+        } } },
+        document: {
+            createElement: () => area,
+            body: { appendChild() {}, removeChild() {} },
+            execCommand: () => { seen.copied.push(seen.selected); return true; }
+        },
+        console: { log() {} },
+        voiceTranscript: { textContent: transcript },
+        voiceStatus: {},
+        voiceCopyBtn: { addEventListener(_, fn) { scope.voiceCopyBtn.click = fn; } }
+    };
+    const value = new Function(...Object.keys(scope), `${code}\nreturn ${result};`)(...Object.values(scope));
+    return { seen, value, scope };
+}
+
+test('the page cleans text before every copy of its own', async () => {
+    const code = pagePart(/async function copyToClipboard\(text\) \{[\s\S]*?\n {8}\}\n/) +
+        pagePart(/function fallbackCopyToClipboard\(text\) \{[\s\S]*?\n {8}\}\n/);
+    const both = '{ copyToClipboard, fallbackCopyToClipboard }';
+
+    let page = runPage(code, both, { clipboard: 'works' });
+    assert.strictEqual(await page.value.copyToClipboard(HOSTILE), true);
+    assert.deepStrictEqual(page.seen.written, [CLEANED]);
+
+    for (const clipboard of ['none', 'rejects']) {
+        page = runPage(code, both, { clipboard });
+        assert.strictEqual(await page.value.copyToClipboard(HOSTILE), true);
+        assert.deepStrictEqual(page.seen.copied, [CLEANED], clipboard);
+    }
+
+    page = runPage(code, both, { clipboard: 'none' });
+    assert.strictEqual(page.value.fallbackCopyToClipboard(HOSTILE), true);
+    assert.deepStrictEqual(page.seen.copied, [CLEANED]);
+
+    page = runPage(code, both, { clipboard: 'works' });
+    assert.strictEqual(await page.value.copyToClipboard('\u001b\r'), false);
+    assert.strictEqual(page.value.fallbackCopyToClipboard('\u001b\r'), false);
+    assert.deepStrictEqual([page.seen.written, page.seen.copied], [[], []]);
+});
+
+test('the voice transcript is cleaned before it is copied', async () => {
+    const code = pagePart(/voiceCopyBtn\.addEventListener\('click', async \(\) => \{[\s\S]*?\n {8}\}\);\n/) +
+        pagePart(/function fallbackCopy\(text\) \{[\s\S]*?\n {8}\}\n/);
+    let page = runPage(code, 'null', { clipboard: 'works', transcript: HOSTILE });
+    await page.scope.voiceCopyBtn.click();
+    assert.deepStrictEqual(page.seen.written, [CLEANED]);
+    page = runPage(code, 'null', { clipboard: 'none', transcript: HOSTILE });
+    await page.scope.voiceCopyBtn.click();
+    assert.deepStrictEqual(page.seen.copied, [CLEANED]);
 });
 
 (async () => {

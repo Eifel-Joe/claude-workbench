@@ -31,6 +31,21 @@
         return new win.TextDecoder().decode(bytes);
     }
 
+    // Control characters except tab and line feed: C0 (with ESC and CR), DEL, C1.
+    var CONTROL_CHARACTERS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+
+    /**
+     * Text that is safe to paste back into a terminal. Any program in the
+     * terminal can fill the clipboard through OSC 52; ESC[201~ in it ends
+     * bracketed paste early and a CR then runs what follows as a command
+     * (owine's fork, PR #542; nsleigh, ESJavadex/claude-code-ha@d0ffb2c0).
+     * CRLF becomes LF. Every clipboard write goes through here, also the ones
+     * in index.html.
+     */
+    function sanitizeForClipboard(text) {
+        return String(text).replace(CONTROL_CHARACTERS, '');
+    }
+
     // Insecure-origin fallback. Chrome only allows it during a user gesture,
     // so it must stay synchronous.
     function copyWithTextarea(win, text, nativeExecCommand) {
@@ -66,6 +81,7 @@
     /** The single clipboard writer every path goes through. Resolves to success. */
     function makeCopyText(win, nativeExecCommand) {
         return function copyText(text) {
+            text = sanitizeForClipboard(text || '');
             if (!text) return Promise.resolve(false);
 
             var clipboard = win.navigator && win.navigator.clipboard;
@@ -703,7 +719,9 @@
 
             var text = '';
             try {
-                text = decodeBase64Utf8(win, payload);
+                // Cleaned here as well: a payload of control characters only is
+                // nothing to copy, not a copy the browser refused.
+                text = sanitizeForClipboard(decodeBase64Utf8(win, payload));
             } catch (err) {
                 return true;
             }
@@ -842,6 +860,7 @@
         installMobileInput: installMobileInput,
         urlProblem: urlProblem,
         decodeBase64Utf8: decodeBase64Utf8,
+        sanitizeForClipboard: sanitizeForClipboard,
         copyWithTextarea: copyWithTextarea,
         makeCopyText: makeCopyText,
         createOverlay: createOverlay,

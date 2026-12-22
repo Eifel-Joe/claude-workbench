@@ -71,7 +71,9 @@ run_with_timeout() {
     shift 2
 
     if command -v timeout >/dev/null 2>&1; then
-        timeout "$seconds" "$@" || status=$?
+        # -k: a program that ignores TERM gets KILL 5 s later. Without it timeout
+        # waits for as long as the program likes, and the start with it.
+        timeout -k 5 "$seconds" "$@" || status=$?
     else
         "$@" || status=$?
     fi
@@ -546,6 +548,8 @@ check_persisted_alpine_release() {
 # PERSIST_VENV and PYTHON_BIN are overridable for tests only.
 migrate_python_venv() {
     local venv="${PERSIST_VENV:-/data/packages/python/venv}"
+    # Always called with -I (isolated): no modules from the current folder or
+    # from PYTHONPATH.
     local python="${PYTHON_BIN:-python3}"
     local state_dir="${venv%/*}"
     local pending="$state_dir/.reinstall-pending"
@@ -558,7 +562,7 @@ migrate_python_venv() {
     if [ -f "$venv/pyvenv.cfg" ]; then
         old=$(sed -n -E '/^version(_info)? *=/{s/^version(_info)? *= *([0-9]+\.[0-9]+).*/\2/p;q;}' \
             "$venv/pyvenv.cfg") || old=''
-        new=$("$python" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null) || new=''
+        new=$("$python" -I -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null) || new=''
         if [ -n "$old" ] && [ -n "$new" ] && [ "$old" != "$new" ]; then
             for meta in "$venv/lib/python$old/site-packages"/*.dist-info/METADATA; do
                 [ -f "$meta" ] || continue
@@ -596,7 +600,7 @@ migrate_python_venv() {
                 bashio::log.warning "Installed from a path, URL or git, so not reinstalled automatically - reinstall by hand with persist-install --python: ${manual[*]}"
             fi
             rm -rf "$venv"
-            if ! "$python" -m venv "$venv"; then
+            if ! "$python" -I -m venv "$venv"; then
                 rm -rf "$venv"
                 bashio::log.error "Could not create the Python venv in $venv; its packages stay listed in $pending for the next start"
                 return 0
@@ -607,7 +611,7 @@ migrate_python_venv() {
     [ -f "$pending" ] || return 0
     if [ ! -x "$venv/bin/pip" ]; then
         rm -rf "$venv"
-        if ! "$python" -m venv "$venv"; then
+        if ! "$python" -I -m venv "$venv"; then
             rm -rf "$venv"
             bashio::log.error "Could not create the Python venv in $venv; its packages stay listed in $pending for the next start"
             return 0
@@ -667,6 +671,11 @@ set -g mouse ${tmux_mouse}
 # OSC 52 and forward it out to ttyd. The default 'external' drops what they send.
 set -g set-clipboard on
 
+# The other direction stays shut: by default tmux answers an OSC 52 read with
+# its newest buffer, so any program in the pane could read what was copied last
+# (owine's fork, PR #533).
+set -g get-clipboard off
+
 # tmux only emits OSC 52 when the outer terminal advertises the 'Ms' capability.
 # ttyd's frontend always accepts it, so declare it instead of trusting terminfo.
 set -as terminal-features ',*:clipboard'
@@ -699,9 +708,10 @@ source-file -q ~/.tmux.conf.local
 TMUX_EOF
 
     # Wrapper: attach to existing 'claude' session, or create a fresh one that runs the launch command
-    # Creates the session again once it ended; same session environment as in
-    # start_web_terminal: the same functions, copied in (declare -f), with
-    # PERSIST_PATHS as run.sh has it. ttyd runs the wrapper with the boot PATH.
+    # Creates the session again once it ended, in /config (ttyd itself runs in
+    # /). Same session environment as in start_web_terminal: the same functions,
+    # copied in (declare -f), with PERSIST_PATHS as run.sh has it. ttyd runs the
+    # wrapper with the boot PATH.
     {
         printf '#!/bin/bash\n'
         printf 'PERSIST_PATHS=%q\n' "$PERSIST_PATHS"
@@ -710,7 +720,7 @@ TMUX_EOF
 if tmux has-session -t claude 2>/dev/null; then
     exec tmux attach-session -t claude
 else
-    exec tmux new-session -e "LD_LIBRARY_PATH=$(terminal_library_path)" \
+    exec tmux new-session -c /config -e "LD_LIBRARY_PATH=$(terminal_library_path)" \
         -e "PATH=$(terminal_path)" -s claude \
         /usr/bin/env "PATH=$(terminal_path)" /bin/bash -c 'eval "$CLAUDE_LAUNCH_CMD"'
 fi
@@ -782,14 +792,10 @@ setup_persistent_claude() {
     # Smoke-test the persistent binary before trusting it: this rejects a stale
     # or wrong-architecture install (e.g. an amd64 binary left in /data on a Pi).
     # Run under a timeout so a hung `--version` can never block app startup.
-    local -a version_check=("$persistent_bin" --version)
-    if command -v timeout >/dev/null 2>&1; then
-        version_check=(timeout 15 "$persistent_bin" --version)
-    fi
-
     if [ -x "$persistent_bin" ] && \
        [ -f "$persistent_package" ] && \
-       "${version_check[@]}" >/dev/null 2>&1; then
+       run_with_timeout "${CLAUDE_VERSION_TIMEOUT:-15}" "Persistent Claude override: version check" \
+           "$persistent_bin" --version >/dev/null 2>&1; then
         ln -sf "$persistent_bin" "$claude_link"
         ln -sf "$persistent_bin" "$native_bin_link"
         bashio::log.info "Persistent Claude override active: $claude_link -> $persistent_bin"
@@ -798,6 +804,92 @@ setup_persistent_claude() {
         bashio::log.warning "Persistent Claude override enabled but no working persistent Claude install found at $persistent_root"
         bashio::log.warning "Install it manually once with: NPM_CONFIG_PREFIX=/data/npm npm install -g $claude_npm_spec"
     fi
+}
+
+# Version a claude program reports, e.g. 2.1.316; nothing if it is missing,
+# fails, reports none or takes longer than the time limit. The output goes to a
+# file: a child process that outlives the time limit would keep "$(...)" waiting
+# (BusyBox timeout ends only the program itself; the image has GNU timeout).
+claude_version_of() {
+    local out
+    [ -x "$1" ] || return 0
+    out=$(mktemp) || return 0
+    if run_with_timeout "${CLAUDE_VERSION_TIMEOUT:-15}" "Version check of $1" \
+            "$1" --version < /dev/null > "$out" 2>/dev/null; then
+        sed -n -E 's/^[^0-9]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' "$out" | sed -n 1p
+    fi
+    rm -f "$out"
+}
+
+# Point `claude` in the terminal at the app's Claude if an old `claude update`
+# still stands in its way (p25).
+#
+# Root cause: `claude update` installs into /data/home and links
+# /data/home/.local/bin/claude to it. That folder comes before /usr/local/bin
+# in the terminal, and init_environment keeps a link that leads somewhere, so
+# `claude` typed there stayed at that version through every app update.
+# setup_persistent_claude overwrites the link, but only with the persistent
+# Claude switched on and working; switched off again, the link it left behind
+# still leads to /data/npm.
+#
+# Fix: compare with $CLAUDE_BIN_LINK, which the automatic start and the session
+# menu run. Newer stays: the user updated on purpose. Older or broken is
+# replaced by a link to $CLAUDE_BIN_LINK.
+#
+# Rejected: deleting the old program (about 250 MB). On a slow device the time
+# limit can hit a working Claude, and without a network it could not be brought
+# back; the log names the file instead. Rejected too: checking in
+# init_environment as in the original, which holds back the panel.
+#
+# Idea: ESJavadex/claude-code-ha@32fdd07d. tests/test-native-claude.sh.
+# Always returns 0: a failed check must not end the start.
+relink_stale_native_claude() {
+    local reference="${CLAUDE_BIN_LINK:-/usr/local/bin/claude}"
+    local link="${CLAUDE_NATIVE_BIN_LINK:-/data/home/.local/bin/claude}"
+    local persistent_root="${PERSISTENT_CLAUDE_ROOT:-/data/npm}"
+    local target file reference_file link_version='' reference_version='' newest found
+
+    # A real file was put there on purpose.
+    [ -L "$link" ] || return 0
+    target=$(readlink "$link") || return 0
+    file=$(readlink -f "$link") || file=''
+    reference_file=$(readlink -f "$reference") || reference_file=''
+    [ -n "$reference_file" ] && [ -e "$reference_file" ] || return 0
+    # The normal case, without starting anything.
+    [ "$file" != "$reference_file" ] || return 0
+
+    # Without x86-64-v2 every claude hangs (cpu-check.sh); nothing to compare.
+    if command -v claude_cpu_missing_flags > /dev/null 2>&1 && [ -n "$(claude_cpu_missing_flags)" ]; then
+        return 0
+    fi
+
+    case "$target" in
+        "$persistent_root"/*)
+            found="the persistent Claude, which is not in use"
+            ;;
+        *)
+            reference_version=$(claude_version_of "$reference") || reference_version=''
+            [ -n "$reference_version" ] || return 0
+            link_version=$(claude_version_of "$link") || link_version=''
+            if [ -n "$link_version" ]; then
+                newest=$(printf '%s\n' "$link_version" "$reference_version" | sort -V | tail -n 1) || return 0
+                [ "$newest" != "$link_version" ] || return 0
+                found="the older version $link_version"
+            else
+                found="a version that does not start"
+            fi
+            ;;
+    esac
+
+    if ln -sfn "$reference" "$link"; then
+        bashio::log.info "claude in the terminal led to $found ($target); it now starts the app's Claude${reference_version:+ $reference_version}"
+        if [ -n "$link_version" ]; then
+            bashio::log.info "  - The old file stays and can be deleted: $file"
+        fi
+    else
+        bashio::log.warning "claude in the terminal leads to $found ($target), but $link could not be changed"
+    fi
+    return 0
 }
 
 # An offer to take over Claude data from an older app installed alongside waits for the
@@ -1621,7 +1713,7 @@ start_web_terminal() {
     # Pre-create the persistent tmux session so the first browser connection is instant
     if ! tmux has-session -t claude 2>/dev/null; then
         bashio::log.info "Creating persistent tmux session 'claude'..."
-        tmux new-session -d -e "LD_LIBRARY_PATH=$(terminal_library_path)" \
+        tmux new-session -d -c /config -e "LD_LIBRARY_PATH=$(terminal_library_path)" \
             -e "PATH=$(terminal_path)" -s claude \
             /usr/bin/env "PATH=$(terminal_path)" /bin/bash -c 'eval "$CLAUDE_LAUNCH_CMD"'
     else
@@ -1661,6 +1753,16 @@ run_health_check() {
 main() {
     # A restart in the same container asks the Supervisor again (read_option).
     rm -f "$OPTION_READ_GAVE_UP"
+
+    # The image starts in /config, which other apps and Samba users can write
+    # to. Started from there, a venv.py in that folder ran instead of Python's
+    # own as soon as the venv was built, and apk or pip could take a file for a
+    # package name. Nothing below needs the folder; the terminal gets /config
+    # through `tmux new-session -c`. WORKDIR stays, so `docker exec` still opens
+    # there. (owine's fork, PR #531; nsleigh, ESJavadex/claude-code-ha@d0ffb2c0;
+    # tests/test-startup-order.sh)
+    cd /
+
     bashio::log.info "Initializing Claude Workbench app..."
 
     init_environment
@@ -1676,6 +1778,7 @@ main() {
 
     setup_tmux
     setup_persistent_claude
+    relink_stale_native_claude
 
     # Diagnostics (especially helpful for VirtualBox issues); they only log.
     # After setup_persistent_claude, so `claude --version` tests the binary

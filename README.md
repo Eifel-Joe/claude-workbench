@@ -1,6 +1,6 @@
 # Claude Workbench for Home Assistant
 
-[![Version](https://img.shields.io/badge/version-3.6.5-1f6feb)](claude-workbench/CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.6.6-1f6feb)](claude-workbench/CHANGELOG.md)
 [![Latest release](https://img.shields.io/github/v/release/Eifel-Joe/claude-workbench?label=release&color=1f6feb)](https://github.com/Eifel-Joe/claude-workbench/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-3fb950)](LICENSE)
 [![Architectures](https://img.shields.io/badge/arch-amd64%20%7C%20aarch64-8957e5)](#architecture-support)
@@ -53,7 +53,7 @@ Authentication uses OAuth — no API key or config needed for a normal setup. Th
 ## Features
 
 ### Terminal & session
-- **Web terminal** via ttyd, embedded in the HA sidebar (`code-braces-box` panel icon) — reachable only through Home Assistant ingress, no host ports
+- **Web terminal** via ttyd, embedded in the HA sidebar (`code-braces-box` panel icon) — reachable only through Home Assistant ingress: no host ports, and other apps are refused
 - **Auto-launch** Claude on open, or an interactive **session picker** (`auto_launch_claude`)
 - **Persistent tmux session** — closing the browser tab or restarting Home Assistant Core does not kill your Claude session; reopening reattaches to the same one
 - **Remote Control** — start Claude paired with claude.ai/code and the Claude app (`remote_control`)

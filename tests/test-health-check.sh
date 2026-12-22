@@ -119,6 +119,13 @@ out=$(run_claude_check "$good_cpu")
 grep -q '^error|Claude CLI is present but fails to run' <<< "$out" || \
     fail "a hanging claude is not reported: $out"
 
+# Ignores the signal to end: killed, same result.
+write_stub 'trap "" TERM; exec sleep 25'
+start=$SECONDS
+out=$(run_claude_check "$good_cpu" 2>/dev/null)
+[ "$(cat "$tmp_dir/rc")" -eq 1 ] || fail "a claude that ignores TERM passed the check: $out"
+[ $((SECONDS - start)) -lt 12 ] || fail "the time limit did not end a claude that ignores TERM"
+
 # Missing: the real way out, no promise of an install, status 1.
 rm -f "$stub_dir/claude"
 out=$(run_claude_check "$good_cpu")

@@ -1,5 +1,37 @@
 # Sitzungsstand
 
+## 2026-12-22 (25) — 3.6.6 Sicherheitsrunde (n50, p24, n52, n53, p25)
+
+### Stand
+- Spec `docs/specs/2026-12-22-round-3.6.6-design.md`, Plan `docs/plans/2026-12-22-round-3.6.6.md`,
+  Branch `fix/round-3.6.6` von `main` (`413edba0`). Spec und Plan freigegeben.
+- n50 `http-proxy-middleware` 4.2.2, Audit rc=0. p24 `image-service/ingress-guard.js`, `ws: false`.
+  n52 `sanitizeForClipboard`, `get-clipboard off`. n53 `cd /` in `main`, `python -I`, `-c /config`.
+  p25 `relink_stale_native_claude`.
+- Opus-Review: kein Critical/Important. Ein Minor als Important behoben (`timeout -k 5`, auch in
+  `setup_persistent_claude` und `health-check.sh`), vier Textfunde übernommen.
+- Lokal grün: alle geänderten Einzelsuiten. unbestätigt bis CI: `test-production-run.sh`,
+  `test-package-names.sh` (jq fehlt lokal), Boot-Test am echten Image.
+- unbestätigt: Ingress-Adresse `172.30.32.2` an einer laufenden Installation (belegt in
+  Supervisor-Quelltext und Entwicklerdoku).
+
+### Verworfen
+- Sperre als App-Option oder „offen ohne Supervisor“: ließe sich versehentlich öffnen.
+- Alte Claude-Datei löschen: Ein Zeitlimit kann ein funktionierendes Claude als kaputt einstufen.
+
+### Fallen
+- `ws: true` in http-proxy-middleware hängt einen zweiten `upgrade`-Listener an, der jede eigene Prüfung
+  umgeht (Gegenprobe in `tests/test-image-service.js`).
+- Git Bash kopiert bei `ln -s`; mit `MSYS=winsymlinks:sys` entstehen echte Links, auch ohne Adminrechte.
+- `PATH` mit `system32` vorn ist nur für die Node-Suiten nötig; Bash-Suiten nehmen dann das falsche `sort`.
+
+### Nächste Schritte
+- PR, CI grün; danach Hauptsitzung: Merge, Release (`docs/release-notes-3.6.6.md`), HA-Update, Prüfung
+  nach „Check after the update“, dazu Zugriff aus einer anderen App (403).
+
+### Empfohlene Skills
+- `task-loop`, `release-weg`.
+
 ## 2026-11-07 (24) — 3.6.5 Übernahme aus einer später installierten alten App (n40)
 
 ### Stand

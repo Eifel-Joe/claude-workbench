@@ -156,8 +156,8 @@ RUN npm ci --omit=dev \
     && npm cache clean --force \
     && chmod +x server.js
 
-# Back to the runtime working directory: the terminal opens in the Home
-# Assistant configuration directory.
+# Back to the runtime working directory, for `docker exec`. run.sh itself
+# changes to / first and opens the terminal in /config (see main()).
 WORKDIR /config
 
 # Copy startup script and modular scripts

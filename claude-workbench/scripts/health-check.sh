@@ -60,7 +60,8 @@ check_directory_permissions() {
 run_version_check() {
     local -a version_cmd=("$1" --version)
     if command -v timeout >/dev/null 2>&1; then
-        version_cmd=(timeout "${HEALTH_VERSION_TIMEOUT:-10}" "${version_cmd[@]}")
+        # -k: KILL for a program that ignores TERM (run.sh, run_with_timeout)
+        version_cmd=(timeout -k 5 "${HEALTH_VERSION_TIMEOUT:-10}" "${version_cmd[@]}")
     fi
     "${version_cmd[@]}" < /dev/null 2>&1
 }

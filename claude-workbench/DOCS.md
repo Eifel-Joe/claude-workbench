@@ -111,6 +111,10 @@ There are five ways, and which ones you need depends on the device:
   (`✂`) appears only when the clipboard was actually written.
 - **Claude Code's `/copy`** emits an OSC 52 escape sequence; tmux forwards it
   (`set-clipboard on`) and the browser writes it to the clipboard.
+- **Copied text is cleaned:** control characters other than tab and line break
+  are left out, whichever way you copy. A program in the terminal could
+  otherwise use them to make the next paste run a command by itself. Line
+  breaks stay, so still look at what you paste into a shell.
 
 **Long links.** The terminal breaks a long URL across rows, and the app puts
 it back together — including the case where the tail is re-indented, which would
@@ -144,7 +148,9 @@ second finger down stops the scroll — so a pinch is not read as a drag.
 
 **Reading** the clipboard *from* the terminal is deliberately not implemented:
 OSC 52 read requests (`\e]52;c;?\a`) are swallowed rather than answered, so a
-program in the terminal cannot exfiltrate your clipboard.
+program in the terminal cannot read your computer's clipboard this way. tmux
+would answer them with the text copied last in the terminal, also to a remote
+machine over SSH; the app turns that off (`get-clipboard off`).
 
 ### Persistent Packages
 - Configure APK and pip packages to auto-install on startup
@@ -158,6 +164,7 @@ program in the terminal cannot exfiltrate your clipboard.
 - When enabled, the app will look for a Claude Code install in `/data/npm/` and use it instead of the version baked into the image
 - Together with startup updates this keeps Claude Code current, which is what makes new models (e.g. Opus 5.5, Fable) available
 - Set it to `false` to stay on the version baked into the image
+- `claude` typed in the terminal starts the same version: on start, the app replaces an older or broken one that an earlier `claude update` left in `/data/home/.local/bin`. A newer one stays. The old program file is not deleted; the log names it, and you can remove it to save about 250 MB, also in every backup
 
 ### Optional Startup Updates
 - **Default**: `auto_update_claude_on_start: true`
@@ -334,6 +341,11 @@ root shell that can write your whole configuration and use the Supervisor
 API. If you hand out limited accounts, stop or uninstall the app. Details and
 sources: the
 [Security section of the README](https://github.com/Eifel-Joe/claude-workbench/blob/main/claude-workbench/README.md#security).
+
+Other apps cannot open it: the panel answers only Home Assistant's ingress and
+refuses everyone else with 403. If the log says `Refused a connection from …`,
+the address belongs to another app (or to the host) that tried to connect to
+this one directly.
 
 ## Troubleshooting
 

@@ -56,6 +56,16 @@ run_with_timeout 1 "hanging step" sleep 30 || status=$?
 grep -qx 'warning|hanging step timed out after 1s' "$log" || \
     fail "a cut-off command must be logged as a timeout"
 
+# A program that ignores the first signal must not outlast the limit either:
+# plain `timeout` sends TERM once and then waits as long as it takes.
+status=0
+started=$SECONDS
+run_with_timeout 1 "stubborn step" sh -c 'trap "" TERM; sleep 25' 2>/dev/null || status=$?
+[ $((SECONDS - started)) -lt 12 ] || fail "a command that ignores TERM ran for $((SECONDS - started)) s"
+[ "$status" -ne 0 ] || fail "a killed command must not report success"
+grep -qx 'warning|stubborn step timed out after 1s' "$log" || \
+    fail "a killed command must be logged as a timeout"
+
 # --- Claude Code update on start ---
 
 stub_bin="$tmp_dir/bin"
@@ -142,6 +152,20 @@ sleep 1
 setup_persistent_claude
 grep -q 'warning|Persistent Claude override: update failed.*delete /data/npm and restart' "$log" || \
     fail "a failed Claude Code update must say how to recover"
+
+# The check of the persistent Claude runs under the same limit.
+mkdir -p "$PERSISTENT_CLAUDE_ROOT/bin" "$PERSISTENT_CLAUDE_ROOT/lib/node_modules/@anthropic-ai/claude-code"
+printf '#!/bin/sh\ntrap "" TERM\nsleep 25\n' > "$PERSISTENT_CLAUDE_ROOT/bin/claude"
+chmod +x "$PERSISTENT_CLAUDE_ROOT/bin/claude"
+echo '{}' > "$PERSISTENT_CLAUDE_ROOT/lib/node_modules/@anthropic-ai/claude-code/package.json"
+: > "$log"
+started=$SECONDS
+# shellcheck disable=SC2034  # read by the sourced run.sh
+CLAUDE_VERSION_TIMEOUT=1
+CPU_CHECK_ARCH=other setup_persistent_claude 2>/dev/null
+[ $((SECONDS - started)) -lt 14 ] || fail "a persistent Claude that ignores TERM held the start for $((SECONDS - started)) s"
+grep -q 'warning|.*no working persistent Claude install found' "$log" || \
+    fail "a persistent Claude that hangs must not be used: $(cat "$log")"
 
 # install_tools is the fallback for tools missing from the image. It exits on
 # failure, which lets the watchdog restart the app instead of hanging forever.

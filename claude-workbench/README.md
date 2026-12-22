@@ -157,6 +157,14 @@ test-endpoint
 - **No open port:** the app publishes no host port. The terminal (`ttyd`)
   listens on `127.0.0.1` only and is reached through Home Assistant ingress,
   which requires a Home Assistant login.
+- **Other apps are refused:** the panel and the terminal answer only the
+  Supervisor's ingress address (`172.30.32.2`) and the app itself. Any other
+  app on Home Assistant's internal network, and the host, gets "403 Only Home
+  Assistant ingress may connect to this app." The log names the address, at
+  most once a minute: `Refused a connection from 172.30.33.5: only Home
+  Assistant ingress may connect`. This also applies to a reverse proxy running
+  as an app that addresses port 7680 directly; let it forward to Home Assistant
+  instead and open the panel there.
 - **What follows:** treat every account on your Home Assistant as trusted
   while this app is installed. If you hand out limited accounts (family,
   guests, a wall tablet), stop or uninstall the app.
