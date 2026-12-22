@@ -133,7 +133,7 @@
 
         /* Phone key bar: touch devices only, the container's last row, so it
            sits right above the on-screen keyboard (trackOnScreenKeyboard
-           sizes the container to the visible viewport). */
+           ends the container there). */
         #key-bar {
             display: none;
             flex-shrink: 0;
@@ -143,6 +143,11 @@
             padding-bottom: max(4px, env(safe-area-inset-bottom));
             background: #2d2d2d;
             border-top: 1px solid #3d3d3d;
+        }
+
+        /* The keyboard covers the home bar already. */
+        #container.above-keyboard #key-bar {
+            padding-bottom: 4px;
         }
 
         #key-bar button {
@@ -623,6 +628,7 @@
 
     <script src="terminal-clipboard.js"></script>
     <script src="workbench-ui.js"></script>
+    <script src="viewport-fit.js"></script>
     <script>
         let ttydPort = 7681;
         let uploadDir = '/data/images';
@@ -1211,23 +1217,31 @@
         });
 
         // --- Keep the prompt above the on-screen keyboard ---
-        // interactive-widget in the viewport meta does this on Chrome. Safari
-        // ignores it, so follow the visual viewport as well; shrinking the
-        // container makes the iframe fire resize and ttyd refits.
+        // interactive-widget in the viewport meta does this on Chrome when this
+        // page is on its own. In Home Assistant it is an iframe, and Safari
+        // ignores that setting anyway, so follow the visual viewports
+        // (viewport-fit.js); shrinking the container makes the iframe fire
+        // resize and ttyd refits.
 
         function trackOnScreenKeyboard() {
-            const viewport = window.visualViewport;
             const container = document.getElementById('container');
-            if (!viewport || !container) return;
+            if (!window.visualViewport) return;
 
             let settle;
+            let height;
 
             const apply = () => {
-                // A bogus height would collapse the terminal entirely.
-                if (viewport.height < 120) return;
-                container.style.height = viewport.height + 'px';
+                const room = ClaudeViewportFit.fit(window.visualViewport, ClaudeViewportFit.outerViewport(window));
+                if (!room) return;
                 // iOS pans the layout viewport when an input takes focus.
                 window.scrollTo(0, 0);
+                // Moving around while zoomed in fires these events too. Without
+                // a new height there is nothing to settle, and scrolling to the
+                // bottom would take away what is being read.
+                if (room.height === height) return;
+                height = room.height;
+                container.style.height = height + 'px';
+                container.classList.toggle('above-keyboard', room.aboveKeyboard);
 
                 // The keyboard animates, so the height arrives in steps. Pin to
                 // the bottom once it stops moving, rather than on every step -
@@ -1240,8 +1254,7 @@
                 }, 150);
             };
 
-            viewport.addEventListener('resize', apply);
-            viewport.addEventListener('scroll', apply);
+            ClaudeViewportFit.watch(window, apply);
             apply();
         }
 
