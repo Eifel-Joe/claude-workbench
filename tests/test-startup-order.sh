@@ -91,4 +91,34 @@ if sed -n '/^start_web_terminal() {/,/^}/p' "$run_sh" | grep 'start_image_servic
     fail "start_web_terminal still starts the image service"
 fi
 
+# The image's WORKDIR is /config, which other apps and Samba users can write to.
+# A step that runs there may pick up what someone put there: `python3 -m venv`
+# imports modules from the current folder (owine's fork, PR #531). So every step
+# of main() must see / as its folder. All functions of run.sh are replaced by a
+# recorder; a step that is not one of them fails as "command not found".
+tmp_dir=$(mktemp -d)
+trap 'rm -rf "$tmp_dir"' EXIT
+mkdir "$tmp_dir/config"
+(
+    cd "$tmp_dir/config"
+    bashio::log.info() { :; }
+    # shellcheck disable=SC2034  # read by the sourced run.sh
+    CLAUDE_RUN_SH_SKIP_MAIN=true
+    # shellcheck disable=SC2034  # read by the sourced run.sh
+    OPTION_READ_GAVE_UP="$tmp_dir/options-unanswered"
+    # shellcheck source=/dev/null
+    source "$run_sh"
+    while read -r _ _ name; do
+        case "$name" in main|bashio::*|fail|line_of) continue ;; esac
+        eval "$name() { printf '%s|%s\n' '$name' \"\$PWD\" >> '$tmp_dir/steps'; }"
+    done < <(declare -F)
+    main
+) || fail "main() failed with every step replaced by a recorder"
+steps=$(printf '%s\n' "$main_body" | grep -cE '^    [a-z_]+$')
+[ "$(wc -l < "$tmp_dir/steps")" -eq "$steps" ] || \
+    fail "main() has $steps steps, recorded: $(tr '\n' ' ' < "$tmp_dir/steps")"
+if grep -v '|/$' "$tmp_dir/steps" >&2; then
+    fail "these steps of main() do not run in /"
+fi
+
 echo "Startup order suite passed"

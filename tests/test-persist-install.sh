@@ -32,8 +32,10 @@ PIP
 chmod +x "$fake_bin/pip"
 
 # Fake python3 for the "no venv yet" case: venv creation fails.
-cat > "$fake_bin/python3" <<'PY'
+python_log="$tmp_dir/python.log"
+cat > "$fake_bin/python3" <<PY
 #!/bin/sh
+printf '%s\n' "\$*" >> "$python_log"
 exit 1
 PY
 chmod +x "$fake_bin/python3"
@@ -76,6 +78,13 @@ if run_persist_install "$tmp_dir/data-novenv" 0 --python foo; then
     fail "exit 0 although creating the venv failed: $(cat "$tmp_dir/out.log")"
 fi
 [ ! -s "$pip_log" ] || fail "pip ran although the venv could not be created: $(cat "$pip_log")"
+# The terminal opens in /config, where other apps can write: without -I a
+# venv.py lying there runs instead of Python's own (owine's fork, PR #531).
+grep -qx -- "-I -m venv $tmp_dir/data-novenv/packages/python/venv" "$python_log" || \
+    fail "python3 does not run isolated (-I): $(cat "$python_log")"
+if grep -v '^-I ' "$python_log" >&2; then
+    fail "a python3 call without -I (see above)"
+fi
 
 # --- persist-install --ha-cli -------------------------------------------------
 # The CLI comes from the latest GitHub release, like the Dockerfile. A pinned

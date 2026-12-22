@@ -106,12 +106,20 @@ grep '^env|' "$tmp_dir/tmux.log" | grep -q "^env|$persist_bin" && \
 [ "$(cat "$tmp_dir/ttyd.env")" = "$boot" ] || \
     fail "ttyd does not run with the boot PATH: '$(cat "$tmp_dir/ttyd.env")'"
 
+# run.sh itself runs in / (tests/test-startup-order.sh); the terminal must
+# still open in the Home Assistant configuration, new windows too.
+grep '^args|new-session' "$tmp_dir/tmux.log" | grep -qF -- ' -c /config ' || \
+    fail "start_web_terminal does not open the session in /config: $(grep '^args|' "$tmp_dir/tmux.log")"
+
 # 3. The wrapper ttyd runs creates the session with the same PATH.
 rm -f "$tmp_dir/tmux.log"
 setup_tmux
 bash "$TMUX_WRAPPER_PATH" || fail "the tmux wrapper failed"
 grep '^args|new-session' "$tmp_dir/tmux.log" | grep -qF -- "-e $expected_session -s claude" || \
     fail "the tmux wrapper creates the session without -e $expected_session: $(grep '^args|' "$tmp_dir/tmux.log")"
+
+grep '^args|new-session' "$tmp_dir/tmux.log" | grep -qF -- ' -c /config ' || \
+    fail "the tmux wrapper does not open the session in /config: $(grep '^args|' "$tmp_dir/tmux.log")"
 
 # 5. The takeover dialog is the app's own program, but runs in the session,
 # where the persistent folders come first: it calls the image's node by its
@@ -144,7 +152,7 @@ while [ "$#" -gt 0 ]; do
         -d) shift ;;
         # The session environment; PATH from it is replaced by the client's.
         -e) case "$2" in PATH=*) ;; *) env_args+=("$2") ;; esac; shift 2 ;;
-        -s) shift 2 ;;
+        -c|-s) shift 2 ;;
         *) break ;;
     esac
 done

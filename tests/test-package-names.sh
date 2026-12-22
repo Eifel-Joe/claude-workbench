@@ -110,6 +110,17 @@ run_case '["git vim"]' ''
 expect_skipped 'git vim'
 grep -q 'one package per entry' "$log" || fail "the warning does not say one package per entry"
 
+# 7b. An extra is a file pattern too: with a matching file in the current folder
+#     it must still arrive as written (owine's fork, PR #532, fixed that bug
+#     there; here the list was always passed as an array, so this passed from
+#     the start). `*` never gets this far, PIP_SPEC_RE refuses it.
+mkdir "$tmp_dir/globs"
+: > "$tmp_dir/globs/requestss"
+cd "$tmp_dir/globs"
+run_case '' '["requests[socks]"]'
+expect_calls '---' '--python' 'requests[socks]'
+cd "$repo_root"
+
 # 8. The app takeover checks names with the same rules in JavaScript
 #    (scripts/app-migration/package-names.js). In JS `[]` is an empty class,
 #    so the pip rule cannot be copied verbatim; this table holds both to the

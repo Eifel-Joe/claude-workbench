@@ -135,6 +135,10 @@ printf '%s\n' "$3" >> "$PIP_LOG"
 FAKE
 cat > "$fake_python" << 'FAKE'
 #!/usr/bin/env bash
+# Isolated or not at all: without -I Python imports modules from the current
+# folder, and /config is writable for other apps (owine's fork, PR #531).
+[ "$1" = "-I" ] || { echo "python called without -I: $*" >> "$PYTHON_NOT_ISOLATED"; exit 1; }
+shift
 [ "$1" = "-c" ] && { echo 3.14; exit 0; }
 [ "$1 $2" = "-m venv" ] || exit 1
 [ -z "${VENV_FAIL:-}" ] || exit 1
@@ -144,7 +148,7 @@ cp "$FAKE_PIP" "$3/bin/pip"
 FAKE
 chmod +x "$fake_pip" "$fake_python"
 export FAKE_PIP="$fake_pip" PIP_LOG="$tmp_dir/pip.log" PERSIST_VENV="$venv" PYTHON_BIN="$fake_python"
-export PIP_FAIL='' VENV_FAIL=''
+export PIP_FAIL='' VENV_FAIL='' PYTHON_NOT_ISOLATED="$tmp_dir/not-isolated"
 
 # old_venv NAME:requested ... - a 3.12 venv with these dist-infos
 old_venv() {
@@ -170,6 +174,7 @@ pip_calls() { sort "$PIP_LOG" 2>/dev/null | tr '\n' ' '; }
 # dependencies itself. pip/setuptools/wheel come with the new venv.
 old_venv Requests:requested idna:dep pip:requested
 migrate_python_venv
+[ ! -e "$PYTHON_NOT_ISOLATED" ] || fail "$(head -n 1 "$PYTHON_NOT_ISOLATED")"
 [ "$(pip_calls)" = "Requests " ] || fail "only REQUESTED packages must be reinstalled, got: $(pip_calls)"
 grep -q 'version_info = 3.14' "$venv/pyvenv.cfg" || fail "the venv must be recreated for the new Python"
 [ ! -e "$venv/lib/python3.12" ] || fail "the old venv must be removed"
@@ -209,7 +214,7 @@ migrate_python_venv
 
 # Blank lines in the list never become an empty pip install.
 rm -rf "$tmp_dir/python" "$PIP_LOG"
-"$fake_python" -m venv "$venv"
+"$fake_python" -I -m venv "$venv"
 printf '\nsix\n\n' > "$pending"
 migrate_python_venv
 [ "$(pip_calls)" = "six " ] || fail "blank lines in the list must be skipped, got: $(pip_calls)"
@@ -242,6 +247,14 @@ old_venv six:requested
 PIP_FAIL=six migrate_python_venv
 migrate_python_venv
 [ ! -e "$tmp_dir/python/.reinstall-tries" ] || fail "a finished list must reset the retry count"
+
+# A venv without pip and a pending list: the third Python call, isolated too.
+old_venv six:requested
+rm -rf "$venv"
+printf 'six\n' > "$pending"
+migrate_python_venv
+[ "$(pip_calls)" = "six " ] || fail "a missing venv must be created for the pending list, got: $(pip_calls)"
+[ ! -e "$PYTHON_NOT_ISOLATED" ] || fail "$(head -n 1 "$PYTHON_NOT_ISOLATED")"
 
 # No venv at all (persist-install --python never used): nothing happens.
 rm -rf "$tmp_dir/python" "$PIP_LOG"
