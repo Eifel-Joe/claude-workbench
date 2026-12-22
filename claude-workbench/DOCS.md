@@ -113,7 +113,8 @@ There are five ways, and which ones you need depends on the device:
   (`set-clipboard on`) and the browser writes it to the clipboard.
 - **Copied text is cleaned:** control characters other than tab and line break
   are left out, whichever way you copy. A program in the terminal could
-  otherwise hide a command in the text that runs as soon as you paste it.
+  otherwise use them to make the next paste run a command by itself. Line
+  breaks stay, so still look at what you paste into a shell.
 
 **Long links.** The terminal breaks a long URL across rows, and the app puts
 it back together — including the case where the tail is re-indented, which would
@@ -147,9 +148,9 @@ second finger down stops the scroll — so a pinch is not read as a drag.
 
 **Reading** the clipboard *from* the terminal is deliberately not implemented:
 OSC 52 read requests (`\e]52;c;?\a`) are swallowed rather than answered, so a
-program in the terminal cannot exfiltrate your clipboard. tmux would answer them
-with the text copied last in the terminal; the app turns that off
-(`get-clipboard off`).
+program in the terminal cannot read your computer's clipboard this way. tmux
+would answer them with the text copied last in the terminal, also to a remote
+machine over SSH; the app turns that off (`get-clipboard off`).
 
 ### Persistent Packages
 - Configure APK and pip packages to auto-install on startup

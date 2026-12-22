@@ -23,13 +23,14 @@
   **WheapLabs** (heytcass/home-assistant-addons#146). Added here: the switch
   works only without a Supervisor.
 
-### 🔒 Security - Copied text can no longer hide a command
+### 🔒 Security - Copied text is cleaned of control characters
 - **A program in the terminal could put control characters on the clipboard**
   that make the next paste run a command by itself. They are now removed
   before every copy: `/copy`, mouse selection, the copy buttons and the voice
   text. Tabs and line breaks stay.
-- **tmux told any program in the terminal what was copied last** when asked.
-  That is switched off (`get-clipboard off`); `/copy` works as before.
+- **tmux answered clipboard read requests (OSC 52)** with the text copied last
+  in the terminal, so a remote machine you are connected to over SSH could ask
+  for it. That is switched off (`get-clipboard off`); `/copy` works as before.
 - Thanks to **owine** (owine/claude-terminal-home-assistant#542, #533) and
   **Neil Sleightholm** (nsleigh, ESJavadex/claude-code-ha@d0ffb2c0).
 
@@ -40,6 +41,9 @@
   executed when the Python environment was built. The app now starts from `/`
   and calls Python isolated, also in `persist-install`.
 - The terminal still opens in `/config`.
+- A package entry in the options that is the name of a file in `/config` (e.g.
+  `mypackage-1.0-py3-none-any.whl`) is no longer installed from there. Install
+  such a file by hand with `persist-install --python /config/<file>`.
 - Thanks to **owine** (owine/claude-terminal-home-assistant#531) and **Neil
   Sleightholm** (nsleigh, ESJavadex/claude-code-ha@d0ffb2c0).
 
@@ -52,6 +56,9 @@
 - On start, an older or broken version is now replaced by a link to the app's
   Claude. A newer one stays. The old program file (about 250 MB) is not
   deleted; the log names it.
+- A Claude that hangs and ignores the signal to stop can no longer hold the
+  start; it is killed five seconds after the time limit. This applies to every
+  start step with a time limit.
 - Thanks to **ESJavadex** (ESJavadex/claude-code-ha@32fdd07d) for the idea.
 
 ### 🔧 Technical - Proxy library updated

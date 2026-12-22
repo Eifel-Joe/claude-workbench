@@ -71,7 +71,9 @@ run_with_timeout() {
     shift 2
 
     if command -v timeout >/dev/null 2>&1; then
-        timeout "$seconds" "$@" || status=$?
+        # -k: a program that ignores TERM gets KILL 5 s later. Without it timeout
+        # waits for as long as the program likes, and the start with it.
+        timeout -k 5 "$seconds" "$@" || status=$?
     else
         "$@" || status=$?
     fi
@@ -790,14 +792,10 @@ setup_persistent_claude() {
     # Smoke-test the persistent binary before trusting it: this rejects a stale
     # or wrong-architecture install (e.g. an amd64 binary left in /data on a Pi).
     # Run under a timeout so a hung `--version` can never block app startup.
-    local -a version_check=("$persistent_bin" --version)
-    if command -v timeout >/dev/null 2>&1; then
-        version_check=(timeout 15 "$persistent_bin" --version)
-    fi
-
     if [ -x "$persistent_bin" ] && \
        [ -f "$persistent_package" ] && \
-       "${version_check[@]}" >/dev/null 2>&1; then
+       run_with_timeout "${CLAUDE_VERSION_TIMEOUT:-15}" "Persistent Claude override: version check" \
+           "$persistent_bin" --version >/dev/null 2>&1; then
         ln -sf "$persistent_bin" "$claude_link"
         ln -sf "$persistent_bin" "$native_bin_link"
         bashio::log.info "Persistent Claude override active: $claude_link -> $persistent_bin"

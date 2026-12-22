@@ -8,6 +8,8 @@
 - n50 `http-proxy-middleware` 4.2.2, Audit rc=0. p24 `image-service/ingress-guard.js`, `ws: false`.
   n52 `sanitizeForClipboard`, `get-clipboard off`. n53 `cd /` in `main`, `python -I`, `-c /config`.
   p25 `relink_stale_native_claude`.
+- Opus-Review: kein Critical/Important. Ein Minor als Important behoben (`timeout -k 5`, auch in
+  `setup_persistent_claude` und `health-check.sh`), vier Textfunde übernommen.
 - Lokal grün: alle geänderten Einzelsuiten. unbestätigt bis CI: `test-production-run.sh`,
   `test-package-names.sh` (jq fehlt lokal), Boot-Test am echten Image.
 - unbestätigt: Ingress-Adresse `172.30.32.2` an einer laufenden Installation (belegt in

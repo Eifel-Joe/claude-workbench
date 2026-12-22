@@ -113,6 +113,7 @@ expect_replaced "not executable"
 mkdir "$tmp_dir/busybox"
 cat > "$tmp_dir/busybox/timeout" << 'EOF'
 #!/usr/bin/env bash
+[ "$1" = -k ] && shift 2
 seconds="$1"; shift
 "$@" & pid=$!
 for ((i = 0; i < seconds * 10; i++)); do
@@ -129,6 +130,12 @@ for path in "$PATH" "$tmp_dir/busybox:$PATH"; do
     [ $((SECONDS - started)) -lt 10 ] || fail "a hanging claude held the start for $((SECONDS - started)) s"
     expect_replaced "hanging"
 done
+# One that ignores the signal to end is killed.
+fake_claude "$versions/stubborn" "trap '' TERM; sleep 25"
+started=$SECONDS
+run_case "$versions/stubborn"
+[ $((SECONDS - started)) -lt 12 ] || fail "a claude that ignores TERM held the start for $((SECONDS - started)) s"
+expect_replaced "ignores TERM"
 
 # 5. A link left by the persistent Claude after that option was switched off:
 #    replaced without starting it.

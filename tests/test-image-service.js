@@ -537,6 +537,8 @@ test('another address gets no WebSocket, also after ingress used the terminal', 
     assert.strictEqual(ttydUpgrades, before, 'ttyd saw a refused WebSocket');
 });
 
+// Smoke test: without the guard's error listener the service survived this too
+// (Windows). That the listener is there is checked in test-ingress-guard.js.
 test('a refused client that resets the connection does not end the service', async (t) => {
     const host = needForeignAddress(t);
     if (!host) return;
