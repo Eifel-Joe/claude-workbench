@@ -1751,6 +1751,9 @@ run_health_check() {
 
 # Main execution
 main() {
+    # A restart in the same container asks the Supervisor again (read_option).
+    rm -f "$OPTION_READ_GAVE_UP"
+
     # The image starts in /config, which other apps and Samba users can write
     # to. Started from there, a venv.py in that folder ran instead of Python's
     # own as soon as the venv was built, and apk or pip could take a file for a
@@ -1760,8 +1763,6 @@ main() {
     # tests/test-startup-order.sh)
     cd /
 
-    # A restart in the same container asks the Supervisor again (read_option).
-    rm -f "$OPTION_READ_GAVE_UP"
     bashio::log.info "Initializing Claude Workbench app..."
 
     init_environment

@@ -178,13 +178,13 @@ relink_stale_native_claude
 [ ! -e "$CLAUDE_NATIVE_BIN_LINK" ] || fail "a link was created where there was none"
 
 # 10. The link cannot be written: a warning, the start goes on.
-ln_real=$(command -v ln)
-ln() { [ "${LN_FAILS:-0}" = 0 ] && { "$ln_real" "$@"; return; }; return 1; }
 rm -f "$CLAUDE_NATIVE_BIN_LINK"
-"$ln_real" -s "$versions/2.1.38" "$CLAUDE_NATIVE_BIN_LINK"
+ln -s "$versions/2.1.38" "$CLAUDE_NATIVE_BIN_LINK"
+mkdir -p "$tmp_dir/broken-ln"
+printf '#!/bin/sh\nexit 1\n' > "$tmp_dir/broken-ln/ln"
+chmod +x "$tmp_dir/broken-ln/ln"
 : > "$log"
-LN_FAILS=1
-relink_stale_native_claude
+PATH="$tmp_dir/broken-ln:$PATH" relink_stale_native_claude
 grep -q '^warning|' "$log" || fail "no warning for a link that cannot be written: $(cat "$log")"
 
 echo "Native Claude suite passed"
