@@ -17,7 +17,12 @@
 # 3.6.6: the network has the Supervisor's real addresses, so the third start
 # also shows who may open the panel and the terminal (p24). The first start has
 # a venv.py lying in /config (n53) and asks the real tmux about the clipboard
-# (n52); the last one finds an old `claude update` (p25).
+# (n52); the fourth one finds an old `claude update` (p25).
+#
+# 3.6.7: the third start names its version (p22) and posts Claude's login link
+# as a notification, first from a made-up login screen, then from the real
+# Claude in the image (p23). The last two starts have /data as a restored backup
+# leaves it, without /data/npm: once without internet, once with (p09).
 #
 # Approach from heytcass (d50e6c0d, heytcass/home-assistant-addons#139: boot
 # without a Supervisor) and unsnow-iac (4eaad373: run `claude --version` to
@@ -31,6 +36,8 @@ tests_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 name=wb-boot
 silent=wb-supervisor
 network=wb-net
+offline_network=wb-offline
+app_network=$network
 work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/wb-boot.XXXXXX")
 data="$work/data"
 config="$work/config"
@@ -43,7 +50,7 @@ fail() {
 }
 cleanup() {
     docker rm -f "$name" "$silent" >/dev/null 2>&1 || true
-    docker network rm "$network" >/dev/null 2>&1 || true
+    docker network rm "$network" "$offline_network" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -170,7 +177,7 @@ wait_listening
 # to docker run (e.g. -e SUPERVISOR_TOKEN=...).
 boot() {
     local up=false
-    docker run -d --name "$name" --network "$network" "$@" \
+    docker run -d --name "$name" --network "$app_network" "$@" \
         -v "$data:/data" -v "$config:/config" -v "$work/osc52.py:/osc52.py:ro" "$image" >/dev/null
     for _ in $(seq 1 90); do
         if [ "$(docker inspect -f '{{.State.Running}}' "$name")" != "true" ]; then
@@ -382,11 +389,19 @@ in_container 'rm -f /data/packages/bin/node /data/packages/bin/curl /data/plante
 # The real bashio meets options that are missing (remote_control_session_name,
 # the package lists): no "null" may come of them.
 docker rm -f "$name" "$silent" >/dev/null
-docker run -d --name "$silent" --network "$network" --ip "$supervisor_ip" --network-alias supervisor \
-    -e FAKE_OPTIONS='{"auto_launch_claude":true,"remote_control":true,"home_assistant_plugin":true,"statusline":[]}' \
-    -v "$tests_dir/ci-fake-supervisor.js:/fake-supervisor.js:ro" \
-    --entrypoint node "$image" /fake-supervisor.js >/dev/null
-wait_listening
+# answering_supervisor OPTIONS - extra arguments go to docker run.
+answering_supervisor() {
+    local fake_options="$1"
+    shift
+    docker run -d --name "$silent" --network "$app_network" "$@" --network-alias supervisor \
+        -e FAKE_OPTIONS="$fake_options" \
+        -v "$tests_dir/ci-fake-supervisor.js:/fake-supervisor.js:ro" \
+        --entrypoint node "$image" /fake-supervisor.js >/dev/null
+    wait_listening
+}
+answering_supervisor \
+    '{"auto_launch_claude":true,"remote_control":true,"login_notification":true,"home_assistant_plugin":true,"statusline":[]}' \
+    --ip "$supervisor_ip"
 boot -e SUPERVISOR_TOKEN=ci-token
 log=$(docker logs "$name" 2>&1)
 
@@ -441,6 +456,107 @@ grep -q '^GET /core/api/states token$' <<< "$requests" || \
     fail "the status line did not ask Home Assistant with the token: $requests"
 if grep -q ' no-token$' <<< "$requests"; then
     fail "a request reached the Supervisor without the token: $requests"
+fi
+
+# p22: the version the Supervisor passed to the build.
+app_version=$(sed -n 's/^version: *"\(.*\)"$/\1/p' "$tests_dir/../claude-workbench/config.yaml")
+shown_version=$(in_container 'curl -fsS http://127.0.0.1:7680/config' | jq -r .version)
+if [ -z "$app_version" ] || [ "$shown_version" != "$app_version" ]; then
+    fail "the panel shows version '$shown_version', config.yaml says '$app_version'"
+fi
+
+# p23: Claude's login link as a notification.
+notifications() {
+    docker exec "$silent" sh -c 'cat /tmp/notifications.jsonl 2>/dev/null || true'
+}
+# The link of the newest notification, or nothing when it was removed.
+notified_link() {
+    notifications | tail -n 1 | jq -r 'select(.service == "create") | .body.message' | \
+        sed -n 's/^\[Open the Claude login page\](\(.*\))$/\1/p'
+}
+wait_removed() {
+    for _ in $(seq 1 40); do
+        if [ "$(notifications | tail -n 1 | jq -r .service)" = dismiss ]; then
+            return 0
+        fi
+        sleep 1
+    done
+    fail "$1: the login notification was not removed: $(notifications)"
+}
+# An old one from before the restart goes at once.
+wait_removed "at start"
+[ "$(notifications | wc -l)" -eq 1 ] || fail "more than the removal at start was asked for: $(notifications)"
+
+# A made-up login screen, laid out like Claude's in a 46-column pane: one column
+# short of the edge, the rest of the link starts with a letter. The program is
+# called claude, because only Claude's screen counts.
+login_link='https://claude.ai/oauth/authorize?_8E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'
+docker exec -i "$name" sh -c 'mkdir -p /data/made-up && cat > /data/made-up/claude && chmod 755 /data/made-up/claude' << EOF
+#!/bin/bash
+sleep 3
+printf '%s\n' 'Use the url below to sign in' '' '${login_link:0:45}' '${login_link:45}' '' 'Paste code here if prompted >'
+sleep 300
+EOF
+in_container 'tmux new-window -d -t claude: -n login /data/made-up/claude && tmux resize-window -t claude:login -x 46 -y 30'
+for _ in $(seq 1 40); do
+    [ -z "$(notified_link)" ] || break
+    sleep 1
+done
+[ "$(notified_link)" = "$login_link" ] || \
+    fail "expected a notification with $login_link, got: $(notifications); screen: $(in_container 'tmux capture-pane -p -t claude:login')"
+sleep 12
+[ "$(notifications | jq -r .service | grep -c create)" -eq 1 ] || fail "the same link was posted again: $(notifications)"
+in_container 'tmux kill-window -t claude:login'
+wait_removed "Claude ended"
+
+# The real one, without a login: Enter takes the default on every screen of its
+# first run, which leads to the login link. That part belongs to Claude and may
+# change with any version, so not getting there is a warning; a link on screen
+# that is not posted, or not posted whole, is a failure.
+in_container 'mkdir -p /data/login-home && tmux new-window -d -t claude: -n real \
+    "env HOME=/data/login-home /usr/local/bin/claude" && tmux resize-window -t claude:real -x 80 -y 40'
+real_screen() {
+    in_container 'tmux capture-pane -p -t claude:real' 2>/dev/null || true
+}
+on_login_screen=false
+for _ in $(seq 1 20); do
+    sleep 3
+    # grep without -q: an early exit would SIGPIPE tr under pipefail.
+    if real_screen | tr -d ' \n' | grep 'oauth/authorize?' > /dev/null; then
+        on_login_screen=true
+        break
+    fi
+    in_container 'tmux send-keys -t claude:real Enter' 2>/dev/null || true
+done
+if [ "$on_login_screen" = true ]; then
+    echo "Claude's login screen at 80 columns:"
+    real_screen
+    for _ in $(seq 1 30); do
+        [ -z "$(notified_link)" ] || break
+        sleep 1
+    done
+    real_link=$(notified_link)
+    [ -n "$real_link" ] || fail "Claude shows a login link, but no notification came"
+    # In one row at 600 columns, so nothing has to be put together.
+    in_container 'tmux resize-window -t claude:real -x 600 -y 40'
+    whole=''
+    for _ in $(seq 1 15); do
+        whole=$(real_screen | grep -oE 'https://[^ ]*oauth/authorize\?[^ ]+' | tail -n 1 || true)
+        [ "$whole" != "$real_link" ] || break
+        sleep 1
+    done
+    [ "$whole" = "$real_link" ] || fail "posted '$real_link', Claude shows '$whole'"
+    in_container 'tmux kill-window -t claude:real'
+    wait_removed "the real Claude ended"
+else
+    echo "::warning::Claude's login screen was not reached, so the login notification was only checked with a made-up one"
+    real_screen
+    in_container 'tmux kill-window -t claude:real' 2>/dev/null || true
+fi
+log=$(docker logs "$name" 2>&1)
+grep -q 'Posted the login link as a Home Assistant notification' <<< "$log" || fail "posting the login link was not logged"
+if grep -q 'oauth/authorize' <<< "$log"; then
+    fail "the app log contains a login link"
 fi
 
 # p24: who may open the panel and the terminal. Prints the HTTP status of the
@@ -527,5 +643,39 @@ grep -q 'claude in the terminal led to the older version 2\.0\.0 (/data/old-clau
 in_container '[ -f /data/old-claude/2.0.0 ]' || fail "the old claude file was deleted"
 typed=$(in_container "timeout 60 bash -lc 'claude --version'") || fail "claude in a login shell failed: $typed"
 [ "$typed" = "$claude_out" ] || fail "claude in the terminal is '$typed', the app's is '$claude_out'"
+
+# --- 7. A restored backup: /data/npm is not in it (p09) -------------------------
+
+# The persistent Claude is wanted, its update on start is off, and the link in
+# the terminal's folder still leads to it.
+restored_options='{"auto_launch_claude":true,"use_persistent_claude":true,"auto_update_claude_on_start":false}'
+in_container 'rm -rf /data/npm && ln -sfn /data/npm/bin/claude /data/home/.local/bin/claude'
+docker rm -f "$name" "$silent" >/dev/null
+
+# Without internet the image's Claude runs. npm would try for over a minute.
+docker network create --internal "$offline_network" >/dev/null
+app_network=$offline_network
+answering_supervisor "$restored_options"
+boot -e SUPERVISOR_TOKEN=ci-token -e npm_config_fetch_retries=0
+log=$(docker logs "$name" 2>&1)
+grep -q 'using the Claude Code from the app image' <<< "$log" || \
+    fail "restored without internet: the log does not say which Claude runs"
+typed=$(in_container "timeout 60 bash -lc 'claude --version'") || \
+    fail "restored without internet: claude in the terminal does not start: $typed"
+[ "$typed" = "$claude_out" ] || fail "restored without internet: claude is '$typed', the image has '$claude_out'"
+
+# With internet the next start installs it, although the update is off.
+docker rm -f "$name" "$silent" >/dev/null
+app_network=$network
+answering_supervisor "$restored_options" --ip "$supervisor_ip"
+boot -e SUPERVISOR_TOKEN=ci-token
+log=$(docker logs "$name" 2>&1)
+grep -q 'Persistent Claude override: install completed' <<< "$log" || \
+    fail "restored: the persistent Claude was not installed: $(grep 'Persistent Claude' <<< "$log" || true)"
+for link in /usr/local/bin/claude /data/home/.local/bin/claude; do
+    [ "$(in_container "readlink $link")" = /data/npm/bin/claude ] || \
+        fail "restored: $link leads to $(in_container "readlink $link")"
+done
+in_container "timeout 60 bash -lc 'claude --version'" || fail "restored: the installed Claude does not start"
 
 echo "Boot smoke test passed"
