@@ -1,5 +1,64 @@
 # Changelog
 
+## 3.6.6
+
+### 🔒 Security - Only Home Assistant ingress can open the terminal
+- **Every other app could reach the terminal.** The app publishes no port, but
+  on Home Assistant's internal network any app could connect to it directly,
+  without a login, and got a root shell with your configuration and the
+  Supervisor token.
+- **The panel and the terminal now answer only the Supervisor's ingress
+  address (`172.30.32.2`) and the app itself.** Everyone else gets 403, for
+  pages, uploads and the terminal's WebSocket. The log names the refused
+  address, at most once a minute.
+- **If you run a reverse proxy as an app** that forwards straight to port
+  7680, it is refused too. Let it forward to Home Assistant and open the panel
+  there.
+- Local test runs without a Supervisor need `DEV_ALLOW_ANY_CLIENT=1`; the
+  switch is ignored in a real installation.
+- Thanks to **owine** (owine/claude-terminal-home-assistant#530) for the block
+  and for finding that the proxy library's own WebSocket listener would get
+  around it, and to **heytcass** (heytcass/home-assistant-addons@1addeb33) for
+  limiting access to ingress and the switch for local runs; reported there by
+  **WheapLabs** (heytcass/home-assistant-addons#146). Added here: the switch
+  works only without a Supervisor.
+
+### 🔒 Security - Copied text can no longer hide a command
+- **A program in the terminal could put control characters on the clipboard**
+  that make the next paste run a command by itself. They are now removed
+  before every copy: `/copy`, mouse selection, the copy buttons and the voice
+  text. Tabs and line breaks stay.
+- **tmux told any program in the terminal what was copied last** when asked.
+  That is switched off (`get-clipboard off`); `/copy` works as before.
+- Thanks to **owine** (owine/claude-terminal-home-assistant#542, #533) and
+  **Neil Sleightholm** (nsleigh, ESJavadex/claude-code-ha@d0ffb2c0).
+
+### 🔒 Security - The app no longer starts from your configuration folder
+- **A file placed in `/config` could run with the app's rights.** The app
+  started there, and Python looks for its modules in the current folder first,
+  so a `venv.py` put there by another app or over the network share was
+  executed when the Python environment was built. The app now starts from `/`
+  and calls Python isolated, also in `persist-install`.
+- The terminal still opens in `/config`.
+- Thanks to **owine** (owine/claude-terminal-home-assistant#531) and **Neil
+  Sleightholm** (nsleigh, ESJavadex/claude-code-ha@d0ffb2c0).
+
+### 🐛 Bug Fix - An old `claude update` no longer gets in the way
+- **`claude` typed in the terminal could start an outdated version** after
+  every app update, because an earlier `claude update` had left a link that
+  comes first. This happened only with `use_persistent_claude` switched off, or
+  when the persistent Claude was broken; the automatic start and the session
+  menu were not affected.
+- On start, an older or broken version is now replaced by a link to the app's
+  Claude. A newer one stays. The old program file (about 250 MB) is not
+  deleted; the log names it.
+- Thanks to **ESJavadex** (ESJavadex/claude-code-ha@32fdd07d) for the idea.
+
+### 🔧 Technical - Proxy library updated
+- **`http-proxy-middleware` 4.2.2** fixes a published way to crash a service
+  that uses it (GHSA-hvp5-3mrg-q5hg). The published example did not stop this
+  app's service in a test. Found with `npm audit`.
+
 ## 3.6.5
 
 ### 🐛 Bug Fix - A takeover from an old app installed later keeps its Claude settings

@@ -1,7 +1,7 @@
 ---
 name: "Claude Workbench"
 description: "Workbench for Anthropic's Claude Code CLI in Home Assistant: web terminal, persistent auth and packages, image paste, HA and GitHub CLIs"
-version: "3.6.5"
+version: "3.6.6"
 slug: "claude_workbench"
 init: false
 
@@ -31,7 +31,9 @@ panel_admin: true
 # reaches the container over the internal Docker network and does not require a
 # host port mapping, so there is nothing to gain and a full host takeover to
 # lose. ttyd itself now binds to 127.0.0.1 and is only reachable through the
-# ingress web interface on port 7680.
+# ingress web interface on port 7680. That port answers only the Supervisor's
+# ingress address and the container itself; other apps on the internal network
+# get 403 (image-service/ingress-guard.js).
 
 # App configuration options
 options:

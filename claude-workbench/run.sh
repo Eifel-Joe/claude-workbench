@@ -810,8 +810,8 @@ setup_persistent_claude() {
 
 # Version a claude program reports, e.g. 2.1.316; nothing if it is missing,
 # fails, reports none or takes longer than the time limit. The output goes to a
-# file: BusyBox timeout ends only the program itself, and a child it leaves
-# behind would keep "$(...)" waiting.
+# file: a child process that outlives the time limit would keep "$(...)" waiting
+# (BusyBox timeout ends only the program itself; the image has GNU timeout).
 claude_version_of() {
     local out
     [ -x "$1" ] || return 0
