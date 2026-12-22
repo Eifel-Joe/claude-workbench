@@ -23,6 +23,7 @@ const crypto = require('crypto');
 const { createProxyMiddleware } = require('http-proxy-middleware');
 const { createAutoContinue } = require('./auto-continue');
 const { createIngressGuard } = require('./ingress-guard');
+const { createLoginNotifier } = require('./login-notifier');
 
 const app = express();
 const PORT = process.env.IMAGE_SERVICE_PORT || 7680;
@@ -243,4 +244,5 @@ server.listen(PORT, '0.0.0.0', () => {
     console.log(`ttyd terminal on port: ${TTYD_PORT}`);
     console.log(`Terminal proxy available at /terminal/`);
     autoContinue.start();
+    createLoginNotifier().start();
 });
