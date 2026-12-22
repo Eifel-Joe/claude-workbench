@@ -343,6 +343,9 @@ test('a WebSocket upgrade is proxied even as the very first proxy request', asyn
     const stub = http.createServer((req, res) => res.end('stub'));
     stub.on('upgrade', (req, socket) => {
         upgrades++;
+        // Killing the service resets this socket on Windows; without a listener
+        // that ECONNRESET fails the whole file.
+        socket.on('error', () => {});
         socket.write(
             'HTTP/1.1 101 Switching Protocols\r\n' +
             'Upgrade: websocket\r\nConnection: Upgrade\r\n\r\n'
