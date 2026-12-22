@@ -1,5 +1,49 @@
 # Changelog
 
+## 3.6.7
+
+### ✨ New Feature - Claude's login link as a Home Assistant notification
+- **While Claude waits for a login, its link appears as a notification** in
+  Home Assistant and the Companion app, so you can open it on your phone
+  instead of picking it out of the terminal. Then paste the code it shows into
+  the terminal. This also works for `/login` while you are still logged in.
+- The notification goes away once the login is saved, when you cancel it or
+  leave Claude, and when the app starts. Only a complete link is posted.
+- **Every signed-in Home Assistant user sees it.** The link gives no access to
+  your Claude account; its code only works in the terminal that is waiting for
+  it. The new option `login_notification` turns it off.
+- Thanks to **heman22union** (heytcass/home-assistant-addons#124, #123) for the
+  idea, **Tom Cassady** (heytcass, heytcass/home-assistant-addons#130, @27fa5f7e),
+  **Neil Sleightholm** (nsleigh, ESJavadex/claude-code-ha@6bf26105, #86,
+  @257938e3), **ESJavadex** (ESJavadex/claude-code-ha@bf566805) and **owine**
+  (owine/claude-terminal-home-assistant#416, #593, #614). Added here: the
+  option, and the login file is never opened, only checked for a change.
+
+### 🐛 Bug Fix - "Copy link" no longer cuts off the login link
+- **Newer Claude versions show a shorter login link, and the button copied it
+  without its end** at some window widths, for example on a phone, without
+  saying so. The link is now put together completely, and an incomplete one is
+  reported instead of copied. Button and notification use the same code.
+
+### 🛠️ Improvement - Smaller backups
+- **The Claude Code kept in `/data/npm` (about 240 MB), old Claude versions and
+  caches are no longer in Home Assistant's backups of the app.** All of it can
+  be downloaded again. Logins, history, settings, skills, plugins, packages,
+  images and options stay in the backup.
+- After a restore, the first start installs Claude Code again, also with
+  `auto_update_claude_on_start` switched off. Without a network, the version
+  from the app image runs until the next start.
+- Other npm programs you installed into `/data/npm` yourself are left out too.
+- The backup made right before this update still has the old size.
+- Thanks to **Neil Sleightholm** (nsleigh, ESJavadex/claude-code-ha@c5cdfb47)
+  and **heytcass** (heytcass/home-assistant-addons@b913b30d).
+
+### 🛠️ Improvement - The panel shows the installed version
+- **"Claude Workbench 3.6.7"** in the panel header. On phones the title is
+  hidden as before. An image you build yourself says "local build".
+- Thanks to **ESJavadex** (ESJavadex/claude-code-ha#49) and **mattbsea** (commit
+  d9cbf643), who had it first.
+
 ## 3.6.6
 
 ### 🔒 Security - Only Home Assistant ingress can open the terminal

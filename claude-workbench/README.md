@@ -30,6 +30,7 @@ This app provides a web-based terminal interface with Claude Code CLI pre-instal
 - **Shift+Enter**: Inserts a new line in Claude's input instead of sending it
 - **Key Bar on Phones**: Esc, arrow keys, Enter, Shift+Tab and a guarded Ctrl+C above the on-screen keyboard
 - **Auto-Continue (opt-in)**: After a usage limit, types `continue` once the limit has reset; off by default, switchable from the panel header
+- **Login Link as a Notification**: While Claude waits for a login, its link appears as a Home Assistant notification; `login_notification` turns it off
 - **Home Assistant Status Line**: Model, context, folder and plan limits under Claude's input, plus what in your home needs a look (alerts, repairs, backups, disk, updates, batteries), refreshed every 30 s
 - **Home Assistant Plugin for Claude**: `homeassistant-config` by ESJavadex, installed on the first start: current HA syntax, a YAML check after every edit, `/ha-check`, `/ha-upgrade`, `/ha-find-duplicates`
 - **Multi-Architecture Support**: Works on amd64 and aarch64
@@ -170,6 +171,11 @@ test-endpoint
   guests, a wall tablet), stop or uninstall the app.
 - **Login data** for Claude stays in the app's private `/data`
   (`/data/home/.claude`, mode 600), not in `/config`.
+- **The login notification** is visible to every signed-in Home Assistant user
+  while Claude waits for a login. The link holds no credentials: it opens
+  Claude's login page, where everyone signs in with their own account, and the
+  code it shows only works in the terminal that is waiting for it. Turn it off
+  with `login_notification`. The link is never written to the log.
 
 ## Development Environment
 
@@ -208,7 +214,7 @@ See the [changelog](CHANGELOG.md).
 **Maintainer:** [@Eifel-Joe](https://github.com/Eifel-Joe)
 **Claude Terminal Pro:** Javier Santos ([@ESJavadex](https://github.com/ESJavadex)) — persistent package management and many enhancements Claude Workbench builds on
 **Original Claude Terminal:** Tom Cassady ([@heytcass](https://github.com/heytcass)) — the initial app
-**Community forks and ideas:** [@owine](https://github.com/owine), [@mattbsea](https://github.com/mattbsea), [@nsleigh](https://github.com/nsleigh), [@unsnow-iac](https://github.com/unsnow-iac), [@marcjay](https://github.com/marcjay), [@weiting-tw](https://github.com/weiting-tw), [@umrath](https://github.com/umrath), [@martinboksa](https://github.com/martinboksa), [@Moulbi](https://github.com/Moulbi), [@PeterLinuxOSS](https://github.com/PeterLinuxOSS), [@msvinth](https://github.com/msvinth) — each change is credited in the [changelog](CHANGELOG.md)
+**Community forks and ideas:** [@owine](https://github.com/owine), [@mattbsea](https://github.com/mattbsea), [@nsleigh](https://github.com/nsleigh), [@unsnow-iac](https://github.com/unsnow-iac), [@heman22union](https://github.com/heman22union), [@marcjay](https://github.com/marcjay), [@weiting-tw](https://github.com/weiting-tw), [@umrath](https://github.com/umrath), [@martinboksa](https://github.com/martinboksa), [@Moulbi](https://github.com/Moulbi), [@PeterLinuxOSS](https://github.com/PeterLinuxOSS), [@msvinth](https://github.com/msvinth) — each change is credited in the [changelog](CHANGELOG.md)
 **Home Assistant plugin:** `homeassistant-config` by ESJavadex ([ESJavadex/claude-homeassistant-plugins](https://github.com/ESJavadex/claude-homeassistant-plugins), MIT)
 **Status line style:** [susomejias/claude-statusline](https://github.com/susomejias/claude-statusline) (MIT)
 

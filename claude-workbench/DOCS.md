@@ -193,6 +193,23 @@ machine over SSH; the app turns that off (`get-clipboard off`).
 - Claude then works on unattended - with `dangerously_skip_permissions` it
   also runs commands without asking
 
+### Claude's Login Link as a Notification
+- **Default**: `login_notification: true`
+- While Claude waits for a login, the app posts its login link as a Home
+  Assistant notification (the bell in the sidebar, also in the Companion app).
+  Open the link, sign in, and paste the code it shows into the terminal. This
+  also works for `/login` while you are still logged in
+- The notification goes away once the login is saved, when you cancel it or
+  leave Claude, and when the app starts. If you stop the app while it is up, it
+  stays until the next start; the link no longer works then
+- Every signed-in Home Assistant user sees it. The link gives no access to your
+  Claude account: it opens the login page, and its code only works in the
+  terminal that is waiting for it. Set the option to `false` if you do not want
+  it
+- Only a link that was read completely is posted. If none comes, for example
+  because the window is very small, use **🔗 Copy link** in the panel header
+- The log says that a link was posted or removed, never the link itself
+
 ### Home Assistant Status Line
 - **Default**: `statusline: []` (on, default layout)
 - Two short lines under Claude's input:
@@ -272,6 +289,7 @@ use_persistent_claude: true
 auto_update_claude_on_start: true
 image_retention_days: 30
 auto_continue: false
+login_notification: true
 home_assistant_plugin: true
 statusline: []
 ```
