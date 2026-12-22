@@ -583,3 +583,32 @@ test('DEV_ALLOW_ANY_CLIENT=1 opens a local run, a Supervisor closes it again', a
     assert.deepStrictEqual(open, [200, 101]);
     assert.deepStrictEqual(closed, [403, 403]);
 });
+
+// The panel header shows the version the image was built as (Dockerfile:
+// BUILD_VERSION, passed by the Supervisor). Anything that is not one short
+// version string counts as unknown; the page then says "local build".
+test('/config names the installed version, or nothing when it is not known', async () => {
+    const versionWith = async (content) => {
+        const port = await freePort();
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-version-'));
+        const file = path.join(dir, 'version');
+        if (content !== null) fs.writeFileSync(file, content);
+        const proc = spawn(process.execPath, [SERVER], {
+            cwd: SERVICE_DIR,
+            env: { ...process.env, IMAGE_SERVICE_PORT: String(port), TTYD_PORT: String(TTYD_PORT),
+                UPLOAD_DIR: dir, AUTO_CONTINUE_DIR: dir, APP_VERSION_FILE: file },
+            stdio: 'ignore'
+        });
+        try {
+            assert.ok(await waitForHealth(port), 'instance never became healthy');
+            return (await (await fetch(`http://127.0.0.1:${port}/config`)).json()).version;
+        } finally {
+            proc.kill('SIGKILL');
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    };
+    assert.deepStrictEqual(
+        await Promise.all(['3.6.7\n', '3.7.0-beta.1+x', null, '\n', '<b>x</b>', 'x'.repeat(33)].map(versionWith)),
+        ['3.6.7', '3.7.0-beta.1+x', '', '', '', '']
+    );
+});

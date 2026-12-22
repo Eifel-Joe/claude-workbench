@@ -377,3 +377,9 @@ test('key bar keeps clear of the iPhone home bar', () => {
     assert.match(cssBlock('#key-bar'),
         /padding-bottom:\s*max\(4px,\s*env\(safe-area-inset-bottom\)\);/);
 });
+
+test('the header names the version, or says that this is a local build', () => {
+    assert.strictEqual(ui.versionLabel('3.6.7'), ' 3.6.7');
+    assert.strictEqual(ui.versionLabel(''), ' (local build)');
+    assert.strictEqual(ui.versionLabel(undefined), ' (local build)');
+});

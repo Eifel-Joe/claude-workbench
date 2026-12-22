@@ -172,5 +172,15 @@ RUN chmod +x /run.sh \
     && ln -sf /opt/scripts/health-check.sh /usr/local/bin/claude-doctor \
     && ln -sf /opt/scripts/auto-continue.sh /usr/local/bin/auto-continue
 
+# The version in the panel header (image-service/server.js). The Supervisor
+# passes BUILD_VERSION, which is config.yaml's version; a plain `docker build`
+# leaves it empty and the header says "local build". Down here because a build
+# argument invalidates every layer after it, and it changes with each release.
+# Not bashio::addon.version at startup, as in the original: that is one more
+# Supervisor request before the panel, and empty when it does not answer.
+# Idea: ESJavadex (ESJavadex/claude-code-ha#49), before that mattbsea (d9cbf643).
+ARG BUILD_VERSION=
+RUN printf '%s\n' "${BUILD_VERSION}" > /etc/claude-workbench-version
+
 # Use exec form for better signal handling
 CMD ["/run.sh"]

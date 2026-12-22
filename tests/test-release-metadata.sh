@@ -347,4 +347,16 @@ grep -qE '^  statusline: \[\]\s*$' "$addon_dir/config.yaml" || \
 sed -n '/^schema:/,/^[a-z]/p' "$addon_dir/config.yaml" | grep -A1 -E '^  statusline:\s*$' | \
     grep -qE '^    - str\?\s*$' || fail "config.yaml schema needs 'statusline:' as a list of 'str?'"
 
+# The panel header shows the version the Supervisor passes to the build. The ARG
+# comes after the last download: a build argument in front of them would make
+# every release download everything again.
+arg_line=$(grep -nE '^ARG BUILD_VERSION' "$dockerfile" | cut -d: -f1 || true)
+ci_line=$(grep -nE 'npm ci --omit=dev' "$dockerfile" | cut -d: -f1 || true)
+[ -n "$arg_line" ] || fail "Dockerfile does not take BUILD_VERSION; the panel header would show 'local build'"
+[ "$arg_line" -gt "$ci_line" ] || fail "ARG BUILD_VERSION must come after npm ci"
+grep -qF '> /etc/claude-workbench-version' "$dockerfile" || \
+    fail "Dockerfile does not write /etc/claude-workbench-version (read by image-service/server.js)"
+grep -qE '^ +BUILD_VERSION=' "$repo_root/.github/workflows/ci.yml" || \
+    fail "ci.yml does not pass BUILD_VERSION, so the boot test cannot check the version"
+
 echo "Release metadata suite passed (version $config_version)"

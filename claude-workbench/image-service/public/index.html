@@ -45,6 +45,18 @@
             font-size: 14px;
             font-weight: 500;
             color: #ccc;
+            /* Between 700 px and the full width the title gives way, from its
+               end: the version comes first and stays readable. */
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            min-width: 0;
+        }
+
+        #header-actions {
+            display: flex;
+            align-items: center;
+            gap: 12px;
         }
 
         /* One fixed height for every header button. Emoji sit on a larger em
@@ -159,6 +171,12 @@
             color: #888;
             padding: 0 12px;
             transition: all 0.2s ease;
+        }
+
+        /* Its padding and gap would take the room the version needs just above
+           700 px (tests/browser/test-header.mjs). */
+        #status:empty {
+            display: none;
         }
 
         #status.success {
@@ -507,8 +525,8 @@
 <body>
     <div id="container">
         <div id="header">
-            <div id="header-title">Claude Workbench - Voice & image support</div>
-            <div style="display: flex; align-items: center; gap: 12px;">
+            <div id="header-title">Claude Workbench<span id="app-version"></span> - Voice & image support</div>
+            <div id="header-actions">
                 <span id="status"></span>
                 <button id="auto-continue-btn" class="header-btn" title="Auto-continue after a usage limit" data-enabled="">
                     <span>⏩</span>
@@ -602,6 +620,8 @@
             .then(config => {
                 ttydPort = config.ttydPort;
                 uploadDir = config.uploadDir;
+                document.getElementById('app-version').textContent =
+                    ClaudeWorkbenchUi.versionLabel(config.version);
                 console.log('Config loaded:', config);
                 // Load ttyd via proxy endpoint
                 loadTerminal();
