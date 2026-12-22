@@ -163,6 +163,20 @@ test('watch: nothing stays behind at the outer window, which outlives the panel'
     assert.equal(top.visualViewport.listeners.length, 0);
 });
 
+test('watch: a kept page that is shown again measures anew', () => {
+    const frame = framedWindow(topWindow(), 56, 0);
+    let calls = 0;
+    const stop = api.watch(frame, () => { calls++; });
+    frame.listeners.pageshow({ persisted: false });
+    frame.nextFrame();
+    assert.equal(calls, 0, 'the first showing is no reason');
+    frame.listeners.pageshow({ persisted: true });
+    frame.nextFrame();
+    assert.equal(calls, 1, 'the keyboard may have closed meanwhile');
+    stop();
+    assert.deepEqual(frame.listeners, {});
+});
+
 test('watch: no call after the teardown', () => {
     const frame = framedWindow(topWindow(), 56, 0);
     let calls = 0;

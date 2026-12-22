@@ -128,14 +128,21 @@
             ended = true;
             each('removeEventListener');
             win.removeEventListener('pagehide', onPageHide);
+            win.removeEventListener('pageshow', onPageShow);
         }
 
         function onPageHide(event) {
             if (!event.persisted) stop();
         }
 
+        // While it was kept, the page missed whatever the keyboard did.
+        function onPageShow(event) {
+            if (event.persisted) changed();
+        }
+
         each('addEventListener');
         win.addEventListener('pagehide', onPageHide);
+        win.addEventListener('pageshow', onPageShow);
         return stop;
     }
 
