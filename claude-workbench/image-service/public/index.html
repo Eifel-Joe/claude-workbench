@@ -246,6 +246,22 @@
             resize: none;
         }
 
+        /* Claude Code shows none of its input in a terminal below about seven
+           rows, and compose-field.js has to see the text there. So with the
+           field open the terminal keeps twelve rows (installTextSize() sets how
+           high that is); what does not fit is cut off at the top. */
+        #container.composing #terminal-frame {
+            position: absolute;
+            left: 0;
+            bottom: 0;
+            height: max(100%, var(--terminal-min, 0px));
+        }
+
+        /* A phone on its side with the keyboard open. */
+        #container.composing.no-room #header {
+            display: none;
+        }
+
         #compose-text:focus {
             outline: none;
             border-color: #007acc;
@@ -286,8 +302,10 @@
             pointer-events: none;
         }
 
+        /* Without a text it is not seen, but still there: a status that only
+           appears together with its text is not always read aloud. */
         #key-hint:empty {
-            display: none;
+            padding: 0;
         }
 
         @media (any-pointer: coarse) {
@@ -1018,6 +1036,8 @@
             hint.textContent = text;
             keyHintTimer = setTimeout(() => { hint.textContent = ''; }, ms);
         }
+        // It covers the terminal's last rows, so any tap takes it away.
+        document.addEventListener('pointerdown', () => showKeyHint('', 0));
 
         // The pencil on the key bar: a text field in which the phone's keyboard
         // works as in other apps (compose-field.js).
@@ -1035,16 +1055,20 @@
             });
             const send = createSender({
                 getTerm: currentTerm,
-                readScreen: () => terminalController().read('screen', false),
+                readScreen: ClaudeComposeField.readScreen,
                 sanitize: ClaudeTerminalClipboard.sanitizeForClipboard,
                 wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms))
             });
             const MAX_LINES = 5;
             const MAX_SHARE = 0.35; // of the panel: with the keyboard open little is left
+            const NO_ROOM = 200;    // px of panel: header, field and keys alone need 150
 
             // As high as its text.
             const fitHeight = () => {
-                if (!row.offsetHeight) return; // closed, or no touch device
+                const shown = row.offsetHeight > 0; // not when closed, or without a touchscreen
+                container.classList.toggle('composing', shown);
+                container.classList.toggle('no-room', container.clientHeight < NO_ROOM);
+                if (!shown) return;
                 const style = getComputedStyle(field);
                 const line = parseFloat(style.lineHeight);
                 field.style.height = 'auto';
@@ -1066,16 +1090,24 @@
             };
 
             // iOS scrolls every window around the field, Home Assistant's too,
-            // and leaves them there. Known before the focus moves, put back once
-            // the keyboard has settled, and again when it goes.
-            let positions = [];
+            // and leaves them there. Noted before a tap moves the focus here, and
+            // when it goes, because a closing keyboard scrolls as well; put back
+            // once the keyboard has settled. The panel's height depends on where
+            // those windows are, and scrolling them is no event for it.
+            let beforeFocus = null;
             const notePositions = () => {
-                if (document.activeElement !== field) positions = scrollPositions(window);
+                if (document.activeElement !== field) beforeFocus = scrollPositions(window);
             };
-            const putBack = () => setTimeout(() => restoreScroll(positions), 350);
+            const putBack = (positions) => setTimeout(() => {
+                restoreScroll(positions);
+                if (fitPanel) fitPanel();
+            }, 350);
             field.addEventListener('pointerdown', notePositions);
-            field.addEventListener('focus', putBack);
-            field.addEventListener('blur', putBack);
+            field.addEventListener('focus', () => {
+                if (beforeFocus) putBack(beforeFocus);
+                beforeFocus = null;
+            });
+            field.addEventListener('blur', () => putBack(scrollPositions(window)));
 
             // As on the key bar: a tap leaves the focus, and with it the
             // keyboard, where it is.
@@ -1151,6 +1183,9 @@
             const control = create({
                 storage: browserStorage(window),
                 onChange(size) {
+                    // Twelve rows for the text field; fonts need up to 1.2.
+                    document.getElementById('container').style.setProperty('--terminal-min',
+                        Math.ceil(size * 1.25) * 12 + 'px');
                     value.textContent = size;
                     value.setAttribute('aria-label', `${size} pixels, back to the default size`);
                     // Not `disabled`: such a button swallows the mousedown
@@ -1663,9 +1698,11 @@
 
             ClaudeViewportFit.watch(window, apply);
             apply();
+            return apply;
         }
 
-        trackOnScreenKeyboard();
+        // Fits the panel again; undefined in a browser without visualViewport.
+        const fitPanel = trackOnScreenKeyboard();
 
         // --- One-tap link copy ---
         // What people copy is almost always a login URL, and selecting it by

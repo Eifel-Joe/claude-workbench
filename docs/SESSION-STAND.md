@@ -10,6 +10,8 @@
 - `ci-real-terminal.mjs` bedient jetzt auch das echte Claude Code im Image, `fake-claude-api.mjs` antwortet ihm.
 - Lokal grün: alle geänderten Einzelsuiten, alle Browser-Tests in Chromium und WebKit.
   unbestätigt bis CI: `ci-real-terminal.mjs`, `run-tests.sh` vollständig.
+- Opus-Review: ein Critical (Text im niedrigen Terminal nicht erkannt, zweiter Versuch doppelt), zwei Important (grauer
+  Vorschlag, Panelhöhe nach dem Zurückschieben), vier Minor; alle behoben, am echten Claude mit 7 bis 12 Zeilen nachgemessen.
 - unbestätigt bis zum echten iPhone: Autokorrektur, Diktieren und Doppel-Leerzeichen im Feld, ob iOS die Seite
   verschiebt und sie zurückkommt, ob Halten weder Menü noch Lupe zeigt.
 
@@ -21,6 +23,7 @@
 ### Fallen
 - Claude Code lässt sich ohne Konto im Pseudo-Terminal messen: `CLAUDE_CONFIG_DIR` mit vorbereiteter `.claude.json`,
   Wegwerf-Schlüssel und `ANTHROPIC_BASE_URL` auf einen eigenen Server (`tests/browser/fake-claude-api.mjs`).
+- Unter etwa sieben Zeilen zeigt Claude seine Eingabe gar nicht. Deshalb hält das offene Feld das Terminal auf zwölf Zeilen.
 - `test-image-service.js` nicht neben fünf Browser-Suiten starten: Der Dienst braucht dann zu lange zum Hochfahren.
 - ⬆ und ✎ zeichnet iOS ohne U+FE0E als buntes Emoji.
 

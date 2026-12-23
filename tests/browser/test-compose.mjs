@@ -134,7 +134,38 @@ await withEngines(playwright, async (browser, engine) => {
     const room = (await box(page, '#container')).height;
     await page.panel.waitForFunction(most => document.getElementById('compose-text').getBoundingClientRect().height <= most, room * 0.35 + 1);
     assert.ok(Math.abs((await box(page, '#key-bar')).bottom - room) < 1, `${engine}: the key bar ends at the keyboard`);
+    // Claude shows nothing of its input below about seven rows, so the terminal
+    // keeps twelve; what does not fit is cut off at the top.
+    const terminal = () => page.panel.evaluate(() => {
+        const frame = document.getElementById('terminal-frame');
+        const around = document.getElementById('terminal-container').getBoundingClientRect();
+        const { top, bottom } = frame.getBoundingClientRect();
+        return { rows: frame.contentWindow.term.rows, hidden: around.top - top, below: bottom - around.bottom };
+    });
+    await page.evaluate(() => keyboard(320));
+    await page.waitForTimeout(300);
+    let shown = await terminal();
+    assert.ok(shown.rows >= 12, `${engine}: ${shown.rows} rows with the keyboard open`);
+    assert.ok(shown.hidden > 0 && Math.abs(shown.below) < 1, `${engine}: its last rows are the ones to see`);
+    await page.panel.evaluate(() => { for (let i = 0; i < 6; i++) document.getElementById('text-size-larger').click(); });
+    await page.waitForTimeout(100);
+    shown = await terminal();
+    assert.ok(shown.rows >= 12, `${engine}: ${shown.rows} rows with larger text`);
+    await page.panel.evaluate(() => document.getElementById('text-size-value').click());
+    await tap(page, '#compose-toggle');
+    assert.deepEqual(await terminal().then(({ hidden, below }) => [hidden, below]), [0, 0], `${engine}: closed, as before`);
+    await tap(page, '#compose-toggle');
+
+    // On its side a phone has no room left for the panel's header.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.evaluate(() => keyboard(240));
+    await page.panel.waitForFunction(() => Math.abs(document.getElementById('container').getBoundingClientRect().height - 184) < 1);
+    await page.waitForTimeout(100);
+    assert.ok((await box(page, '#key-bar')).bottom <= 184.5, `${engine}: the key bar is above the keyboard`);
+    assert.equal(await page.panel.locator('#header').isVisible(), false, engine);
+    await page.setViewportSize(phone.viewport);
     await page.evaluate(() => keyboard(null));
+    await page.panel.locator('#header').waitFor({ state: 'visible' });
     await field(page).fill('kurz');
     await tap(page, '#compose-send');
     await empty(page);
@@ -153,16 +184,31 @@ await withEngines(playwright, async (browser, engine) => {
     await empty(page);
     assert.deepEqual(await sent(page), [['danach', 'paste'], ['\r', true]], `${engine}: goes to the new terminal`);
 
-    // iOS scrolls Home Assistant's page when the field gets the focus.
+    // iOS scrolls Home Assistant's page when the field gets the focus. Back in
+    // its place, the panel ends at the keyboard again.
     await field(page).evaluate(element => element.blur());
     await page.waitForTimeout(400);
     await page.evaluate(() => { document.documentElement.style.overflow = 'visible'; document.body.style.height = '3000px'; });
     await page.panel.evaluate(() => {
-        document.getElementById('compose-text').addEventListener('focus', () => parent.scrollTo(0, 80), { once: true });
+        document.getElementById('compose-text').addEventListener('focus', () => {
+            parent.scrollTo(0, 80);
+            parent.keyboard(508);
+        }, { once: true });
     });
     await field(page).tap();
     await page.waitForFunction(() => scrollY === 80);
     await page.waitForFunction(() => scrollY === 0, null, { timeout: 2000 });
+    await page.waitForTimeout(100);
+    assert.ok(Math.abs((await box(page, '#key-bar')).bottom + 56 - 508) < 1, `${engine}: the key bar is not behind the keyboard`);
+    // Where someone scrolls to on purpose, the page stays.
+    await page.evaluate(() => { keyboard(null); scrollTo(0, 300); });
+    await field(page).evaluate(element => element.blur());
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => scrollY), 300, `${engine}: leaving the field does not jump back`);
+    await page.evaluate(() => scrollTo(0, 500));
+    await field(page).evaluate(element => element.focus({ preventScroll: true }));
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => scrollY), 500, `${engine}: neither does a focus without a tap`);
     await page.context().close();
 
     // Another origin around it, and no storage at all.

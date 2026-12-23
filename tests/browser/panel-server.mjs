@@ -59,7 +59,11 @@ window.term = {
         this.rows = Math.floor(innerHeight / (this.options.fontSize * 1.2));
     },
     buffer: { active: { get length() { return lines.length; }, baseY: 0, viewportY: 0,
-        getLine(y) { return y in lines ? { isWrapped: false, translateToString: () => lines[y] } : undefined; } } },
+        getLine(y) {
+            const text = lines[y];
+            return text === undefined ? undefined : { isWrapped: false, translateToString: () => text, length: text.length,
+                getCell: x => ({ getChars: () => text[x], getFgColorMode: () => 0, getFgColor: () => -1, isDim: () => 0 }) };
+        } } },
     parser: { registerOscHandler() {} },
     onSelectionChange() {}, getSelection() { return ''; }, scrollToBottom() {}, registerLinkProvider() {},
     focus() { this.textarea.focus(); },

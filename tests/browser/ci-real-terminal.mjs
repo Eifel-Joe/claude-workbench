@@ -135,6 +135,21 @@ try {
             }
             assert.deepEqual(sentToClaude(), messages, engine);
 
+            // As low as with a phone's keyboard open. Claude then shows only a
+            // part of a longer text, which must do.
+            const long = 'Schau dir bitte die Heizung im Keller genau an und sag mir, warum sie nachts so oft '
+                + 'anspringt, obwohl die Temperatur im Speicher noch hoch genug ist. Danach die Pumpe.';
+            await page.setViewportSize({ width: 390, height: 300 });
+            await sleep(1500);
+            await field.fill(long);
+            await page.locator('#compose-send').tap();
+            await emptied('a long text in a low terminal');
+            messages.push(long);
+            await until(`${engine}: the long text`, () => sentToClaude().length === messages.length);
+            assert.deepEqual(sentToClaude(), messages, engine);
+            await page.setViewportSize({ width: 390, height: 844 });
+            await sleep(1500);
+
             // Claude's menu is open: Enter would pick a model.
             await field.fill('/model');
             await page.locator('#compose-send').tap();

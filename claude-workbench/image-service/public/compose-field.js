@@ -27,11 +27,11 @@
     var LOOK_EVERY_MS = 50;
     var LOOK_FOR_MS = 3000;
     var ENTER_AFTER_MS = 100;
-    // The end of the text is what stands at the cursor; this much tells it from
-    // anything else on the screen.
-    var TAIL_LENGTH = 20;
-    // Claude Code shows this for more than 800 characters or three lines.
-    var PLACEHOLDER = '[Pastedtext#';
+    // Enough to tell a stretch of the text from anything else on the screen.
+    var PART_LENGTH = 20;
+    // Claude Code shows these for more than 800 characters or three lines, and
+    // for the path of an image.
+    var PLACEHOLDERS = ['[Pastedtext#', '[Image#'];
 
     // Home Assistant and every app's panel share one storage.
     var OPEN_KEY = 'claude-workbench.compose-open';
@@ -39,25 +39,82 @@
 
     // Without blanks, because programs wrap and indent; without marks and
     // joiners, because tmux and xterm.js keep those differently.
-    function comparable(text) {
-        return String(text).normalize('NFC').replace(/[\s\p{Mark}\p{Cf}]+/gu, '');
+    var IGNORED = /[\s\p{Mark}\p{Cf}]+/gu;
+    // Not every terminal keeps emoji either; they count only if there is
+    // nothing else.
+    var EMOJI = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}]+/gu;
+
+    function comparable(text, withEmoji) {
+        var plain = String(text).normalize('NFC').replace(IGNORED, '');
+        return withEmoji ? plain : plain.replace(EMOJI, '');
     }
 
-    function count(text, part) {
-        return text.split(part).length - 1;
+    /**
+     * What stands on the terminal's screen, as [characters, look] pairs. The look
+     * is the letters' colour: Claude Code suggests a text in grey, and typing the
+     * same text replaces it.
+     */
+    function readScreen(term) {
+        var buffer = term.buffer.active;
+        var screen = [];
+        for (var y = 0; y < term.rows; y++) {
+            var line = buffer.getLine(buffer.viewportY + y);
+            for (var x = 0; line && x < line.length; x++) {
+                var cell = line.getCell(x);
+                if (!cell) break;
+                screen.push([cell.getChars(),
+                    [cell.getFgColorMode(), cell.getFgColor(), cell.isDim() ? 'dim' : ''].join(':')]);
+            }
+        }
+        return screen;
+    }
+
+    // How often each part (all of the same length) stands there in each look.
+    function tally(screen, parts, length, withEmoji) {
+        var text = '';
+        var looks = [];
+        screen.forEach(function (run) {
+            var chars = comparable(run[0], withEmoji);
+            text += chars;
+            for (var i = 0; i < chars.length; i++) looks.push(run[1]);
+        });
+        var counts = new Map();
+        for (var at = 0; at + length <= text.length; at++) {
+            var part = text.substr(at, length);
+            if (!parts.has(part)) continue;
+            var key = looks[at] + ' ' + part;
+            counts.set(key, (counts.get(key) || 0) + 1);
+        }
+        return counts;
+    }
+
+    function gained(before, after, parts, length, withEmoji) {
+        var was = tally(before, parts, length, withEmoji);
+        var more = false;
+        tally(after, parts, length, withEmoji).forEach(function (count, key) {
+            if (count > (was.get(key) || 0)) more = true;
+        });
+        return more;
     }
 
     /**
      * Whether text shows up on the screen `after`, compared with `before`. More
      * often than before, not just somewhere: the same answer may already stand
-     * above.
+     * above. Any stretch of it will do: with the keyboard open the terminal is
+     * low, and Claude Code then shows only the middle of a longer text. Looking
+     * for its end alone missed those (measured at 7 to 9 rows).
      */
     function hasArrived(before, after, text) {
-        var tail = Array.from(comparable(text)).slice(-TAIL_LENGTH).join('');
-        if (!tail) return false;
-        var was = comparable(before);
-        var is = comparable(after);
-        return count(is, tail) > count(was, tail) || count(is, PLACEHOLDER) > count(was, PLACEHOLDER);
+        if (PLACEHOLDERS.some(function (placeholder) {
+            return gained(before, after, new Set([placeholder]), placeholder.length);
+        })) return true;
+        var withEmoji = !comparable(text);
+        var wanted = comparable(text, withEmoji);
+        if (!wanted) return false;
+        var length = Math.min(PART_LENGTH, wanted.length);
+        var parts = new Set();
+        for (var i = 0; i + length <= wanted.length; i++) parts.add(wanted.substr(i, length));
+        return gained(before, after, parts, length, withEmoji);
     }
 
     /**
@@ -72,24 +129,41 @@
      * screen tells. Not done: reading the menus themselves, they change with
      * every release.
      *
-     * options: getTerm(), readScreen(), sanitize(text), wait(ms) -> Promise
+     * A text that did not show may still turn up, on a slow connection for
+     * example. Sending it again then only presses Enter, or Claude would get it
+     * twice. Short texts are pasted again: one of those on the screen may as well
+     * be an older message.
+     *
+     * options: getTerm(), readScreen(term), sanitize(text), wait(ms) -> Promise
      */
     function createSender(options) {
         var getTerm = options.getTerm;
         var busy = false;
+        var missing = null; // {term, before, text} of a paste that did not show
+
+        function pressEnter(term) {
+            return options.wait(ENTER_AFTER_MS).then(function () {
+                if (getTerm() !== term) return 'not-shown';
+                term.input('\r', true);
+                missing = null;
+                return 'sent';
+            });
+        }
+
+        function turnedUp(term, text) {
+            return missing && missing.term === term && missing.text === text &&
+                comparable(text).length >= PART_LENGTH &&
+                hasArrived(missing.before, options.readScreen(term), text);
+        }
 
         function look(term, before, text, waited) {
             if (waited >= LOOK_FOR_MS) return Promise.resolve('not-shown');
             return options.wait(LOOK_EVERY_MS).then(function () {
                 if (getTerm() !== term) return 'not-shown'; // reloaded, text gone
-                if (!hasArrived(before, options.readScreen(), text)) {
+                if (!hasArrived(before, options.readScreen(term), text)) {
                     return look(term, before, text, waited + LOOK_EVERY_MS);
                 }
-                return options.wait(ENTER_AFTER_MS).then(function () {
-                    if (getTerm() !== term) return 'not-shown';
-                    term.input('\r', true);
-                    return 'sent';
-                });
+                return pressEnter(term);
             });
         }
 
@@ -98,15 +172,19 @@
             var clean = options.sanitize(text).replace(/\s+$/, '');
             if (!clean) return Promise.resolve('empty');
             var term = getTerm();
-            var before;
+            var late;
             try {
-                before = options.readScreen();
-                term.paste(clean);
+                late = turnedUp(term, clean);
+                if (!late) {
+                    missing = { term: term, before: options.readScreen(term), text: clean };
+                    term.paste(clean);
+                }
             } catch (err) {
+                missing = null;
                 return Promise.resolve('no-terminal'); // no term yet, or half gone
             }
             busy = true;
-            return look(term, before, clean, 0).catch(function () {
+            return (late ? pressEnter(term) : look(term, missing.before, clean, 0)).catch(function () {
                 return 'not-shown';
             }).then(function (result) {
                 busy = false;
@@ -179,6 +257,7 @@
     }
 
     return {
+        readScreen: readScreen,
         hasArrived: hasArrived,
         createSender: createSender,
         remaining: remaining,

@@ -13,7 +13,9 @@ const { sanitizeForClipboard } = require(path.join(PUBLIC, 'terminal-clipboard.j
 
 // Screens as Claude Code 2.1.355 drew them at 45 columns.
 const RULE = '─'.repeat(45);
-const claude = (prompt, above = '') => `${above}\n${RULE}\n❯ ${prompt}\n${RULE}\n  ⏵⏵ auto mode on (shift+tab to cycle)`;
+// A screen is a list of [characters, look]; `grey` is a suggestion or a hint.
+const claude = (prompt, above = '') => [
+    [`${above}\n${RULE}\n❯ `, 'grey'], [prompt, 'typed'], [`\n${RULE}\n  ⏵⏵ auto mode on (shift+tab to cycle)`, 'grey']];
 
 test('a wrapped and indented text has arrived', () => {
     const text = 'Hallo Welt, das ist ein längerer Satz über zwei Zeilen im Feld.';
@@ -42,7 +44,7 @@ test('a long text arrives as a placeholder, also next to an earlier one', () => 
 });
 
 test('a screen that changes without the text does not count', () => {
-    const menu = 'Select model\n❯ 1. Default ✔\n  2. Opus\n  enter to save · esc to cancel';
+    const menu = [['Select model\n❯ 1. Default ✔\n  2. Opus\n  enter to save · esc to cancel', '']];
     assert.equal(field.hasArrived(claude('', '✶ Blanching…'), claude('', '✻ Spelunking…'), 'Wie warm ist es'), false);
     assert.equal(field.hasArrived(claude(''), menu, 'Wie warm ist es'), false);
 });
@@ -54,8 +56,48 @@ test('emoji, accents and joined characters are found however the terminal keeps 
     assert.equal(field.hasArrived(claude(''), claude('👨👩'), '👨\u200d👩'), true);
 });
 
+const LONG = 'Schau dir bitte die Heizung im Keller genau an und sag mir, warum sie nachts so oft anspringt, '
+    + 'obwohl die Temperatur im Speicher noch hoch genug ist. Danach pruefe die Pumpe und das Ventil am Rand.';
+
+// Nine rows, as with a phone's keyboard open: only the middle of it is there.
+test('a part of a long text is enough where Claude cuts its input off', () => {
+    const cut = claude('oft anspringt, obwohl die Temperatur im\n  Speicher noch hoch genug ist. Danach ');
+    assert.equal(field.hasArrived(claude(''), cut, LONG), true);
+    assert.equal(field.hasArrived(cut, cut, LONG), false);
+    // A few words in common are not a part of it.
+    assert.equal(field.hasArrived(claude(''), claude('', 'Die Temperatur im Keller'), LONG), false);
+});
+
+test('a text that Claude suggested in grey counts once it is typed', () => {
+    const suggested = [[`${RULE}\n❯ `, 'grey'], ['run the tests', 'grey'], [`\n${RULE}`, 'grey']];
+    assert.equal(field.hasArrived(suggested, claude('run the tests'), 'run the tests'), true);
+    assert.equal(field.hasArrived(suggested, suggested, 'run the tests'), false);
+    const hint = [['❯ ', 'typed'], ['\n? for shortcuts', 'grey']];
+    assert.equal(field.hasArrived(hint, claude('?'), '?'), true);
+});
+
+test('an uploaded image\'s path arrives as a placeholder', () => {
+    assert.equal(field.hasArrived(claude(''), claude('[Image #1]'), '/data/images/pasted-1.png'), true);
+});
+
+test('emoji a terminal drops do not hide the rest of the text', () => {
+    assert.equal(field.hasArrived(claude(''), claude('👍 gut 👨👩'), '👍🏽 gut 👨‍👩‍👧'), true);
+    assert.equal(field.hasArrived(claude(''), claude('👍'), '👍'), true);
+    assert.equal(field.hasArrived(claude(''), claude(''), '👍'), false);
+});
+
+test('the screen is read with the look of every character', () => {
+    const cell = (chars, color, dim) => ({ getChars: () => chars, getFgColorMode: () => 1, getFgColor: () => color, isDim: () => dim });
+    const line = (...cells) => ({ length: cells.length, getCell: (x) => cells[x], translateToString: () => '' });
+    const lines = [line(cell('x', 1, 0)), line(cell('a', 1, 0), cell('', 1, 0), cell('b', 2, 0), cell('c', 2, 1))];
+    const term = { rows: 1, buffer: { active: { viewportY: 1, getLine: (y) => lines[y] } } };
+    const screen = field.readScreen(term);
+    assert.equal(screen.map(([chars]) => chars).join(''), 'abc');
+    assert.equal(new Set(screen.filter(([chars]) => chars).map(([, look]) => look)).size, 3);
+});
+
 test('nothing to look for has not arrived', () => {
-    assert.equal(field.hasArrived('', 'something', ' \n '), false);
+    assert.equal(field.hasArrived([], claude('something'), ' \n '), false);
 });
 
 // A terminal whose program shows what is pasted, if it wants to.
@@ -110,6 +152,40 @@ test('a text that never shows gets no Enter', async () => {
     assert.equal(s.waited, 3000);
 });
 
+// The connection was slow, or the menu showed the text after all.
+test('sending again does not paste a text twice that turned up late', async () => {
+    const s = setup({ echo: false });
+    assert.equal(await s.send(LONG), 'not-shown');
+    s.screen = claude(LONG);
+    assert.equal(await s.send(LONG), 'sent');
+    assert.deepEqual(s.log, [['paste', LONG], ['input', '\r', true]]);
+    // Done with: the same text later is a new one.
+    s.screen = claude('');
+    assert.equal(await s.send(LONG), 'not-shown');
+    assert.equal(s.log.at(-1)[0], 'paste');
+});
+
+test('sending again pastes a text that was swallowed, or went to another terminal', async () => {
+    const s = setup({ echo: false });
+    await s.send(LONG);
+    await s.send(LONG);
+    assert.deepEqual(s.log.map(([what]) => what), ['paste', 'paste']);
+    s.term = s.makeTerm();
+    s.screen = claude(LONG);
+    await s.send(LONG);
+    assert.equal(s.log.at(-1)[0], 'paste');
+});
+
+// Closing the menu shows the conversation again, with the same answer in it.
+test('a short text is not taken for one that turned up late', async () => {
+    const s = setup({ echo: false });
+    s.screen = [['Select model', '']];
+    await s.send('ja');
+    s.screen = claude('', '❯ ja');
+    await s.send('ja');
+    assert.deepEqual(s.log.map(([what]) => what), ['paste', 'paste']);
+});
+
 test('a second send while one is under way does nothing', async () => {
     const s = setup();
     const first = s.send('eins');
@@ -142,7 +218,7 @@ test('a terminal that reloads meanwhile gets no Enter', async () => {
 
 test('a screen that cannot be read counts as not shown', async () => {
     const s = setup();
-    Object.defineProperty(s, 'screen', { get() { if (s.log.length) throw new Error('gone'); return ''; }, set() {} });
+    Object.defineProperty(s, 'screen', { get() { if (s.log.length) throw new Error('gone'); return []; }, set() {} });
     assert.equal(await s.send('eins'), 'not-shown');
     assert.equal(s.log.length, 1);
 });
