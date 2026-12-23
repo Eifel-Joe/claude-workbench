@@ -113,6 +113,12 @@ test('without storage the size lasts until the page reloads', () => {
     }
 });
 
+test('browserStorage: the one that lasts as long as the tab, on request', () => {
+    const win = { localStorage: {}, sessionStorage: {} };
+    assert.equal(api.browserStorage(win, 'sessionStorage'), win.sessionStorage);
+    assert.equal(api.browserStorage(win), win.localStorage);
+});
+
 test('browserStorage: null when the browser refuses access', () => {
     const storage = memory();
     assert.equal(api.browserStorage({ localStorage: storage }), storage);

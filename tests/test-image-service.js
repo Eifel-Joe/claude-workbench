@@ -366,6 +366,16 @@ test('the UI has the phone key bar with all six keys', async () => {
     assert.match(html, /@media \(any-pointer: coarse\)/);
 });
 
+test('the UI has the text field for phones and its script', async () => {
+    const html = await (await fetch(`http://127.0.0.1:${PORT}/`)).text();
+    for (const id of ['compose', 'compose-text', 'compose-send', 'compose-toggle', 'key-hint']) {
+        assert.match(html, new RegExp(` id="${id}"`), id);
+    }
+    assert.match(html, /<script src="compose-field\.js"><\/script>/);
+    const js = await fetch(`http://127.0.0.1:${PORT}/compose-field.js`);
+    assert.strictEqual(js.status, 200);
+});
+
 test('the UI is revalidated on every load (Cache-Control: no-cache)', async () => {
     // After an app update the browser must not combine a cached
     // terminal-clipboard.js with the new index.html (owine's fork, 67dd7e55).
