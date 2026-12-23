@@ -18,6 +18,7 @@ function measure() {
         versionReadable: box(label).width > 0 && box(label).right <= box(title).right,
         text: title.textContent,
         buttons: buttons.length,
+        missing: Math.ceil(-Math.min(...buttons.map(button => box(button).left))),
         outside: buttons.filter(button => box(button).left < 0 || box(button).right > window.innerWidth).length
     };
 }
@@ -28,13 +29,14 @@ const withTime = (on) => ({ enabled: on, scheduled: on ? [{ at: '2026-12-23T23:5
 await withEngines(playwright, async (browser, engine) => {
     const panel = await startPanel();
     try {
-        const page = await browser.newPage();
+        // "11:58 PM" is wider than "23:58", whatever this computer uses.
+        const page = await browser.newPage({ locale: 'en-US' });
         // The second is about as wide as interface fonts get.
         for (const [shown, label, font] of [['3.6.7', ' 3.6.7', 'sans-serif'], ['3.6.7', ' 3.6.7', "Verdana, 'DejaVu Sans'"],
             ['', ' (local build)', 'sans-serif']]) {
             panel.answers.config.version = shown;
             for (const width of [320, 360, 390, 700, 701, 760, 820, 1280]) {
-                // With a time ("15:01") the auto-continue button is wider on phones.
+                // With a time ("11:58 PM") the auto-continue button is wider on phones.
                 panel.answers.autoContinue = withTime(width <= 390);
                 for (const withLink of [false, true]) {
                     const at = `${engine} ${width}px, version '${shown}', ${font}, link button ${withLink}`;
@@ -48,7 +50,7 @@ await withEngines(playwright, async (browser, engine) => {
                     const got = await page.evaluate(measure);
                     assert.equal(got.text, `Claude Workbench${label} - Voice & image support`, at);
                     assert.equal(got.buttons, withLink ? 6 : 5, at);
-                    assert.equal(got.outside, 0, `${at}: button outside the screen`);
+                    assert.equal(got.outside, 0, `${at}: button outside the screen by ${got.missing}px`);
                     assert.ok(got.overflow <= 0, `${at}: ${got.overflow}px too wide`);
                     assert.ok(got.height <= 52, `${at}: header is ${got.height}px high`);
                     assert.equal(got.titleShown, width > 700, at);

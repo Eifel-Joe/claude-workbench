@@ -585,9 +585,16 @@ wait_picker() {
     fail "session picker, $1: no '$2' on the screen: $(picker_screen)"
 }
 # tmux joins wrapped rows with -J: as many rows as without means none wrapped.
+# After a resize tmux wraps the old picture at once, the picker draws a new one
+# within about a second, so this waits for it.
 expect_unwrapped() {
-    [ "$(picker_screen | wc -l)" = "$(in_container 'tmux capture-pane -pJ -t claude:picker' | wc -l)" ] || \
-        fail "session picker, $1: a line wraps: $(picker_screen)"
+    for _ in $(seq 1 15); do
+        if [ "$(picker_screen | wc -l)" = "$(in_container 'tmux capture-pane -pJ -t claude:picker' | wc -l)" ]; then
+            return 0
+        fi
+        sleep 1
+    done
+    fail "session picker, $1: a line wraps: $(picker_screen)"
 }
 rule() {
     printf '═%.0s' $(seq 1 "$1")
@@ -612,13 +619,9 @@ picker_width 50
 wait_picker "50 columns" "$(rule 50)"
 wait_picker "typed, then turned" '(default: 1): 3'
 picker_width 45
-for _ in $(seq 1 20); do
-    grep -qF "$(rule 46)" <<< "$(picker_screen)" || break
-    sleep 1
-done
+expect_unwrapped "back to 45 columns"
 wait_picker "back to 45 columns" "$(rule 45)"
 wait_picker "back to 45 columns" '(default: 1): 3'
-expect_unwrapped "back to 45 columns"
 picker_keys 'BSpace 5 Enter'
 wait_picker "login help" 'Enter your choice [1-2]:'
 expect_unwrapped "login help"
