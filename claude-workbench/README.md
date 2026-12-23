@@ -28,7 +28,8 @@ This app provides a web-based terminal interface with Claude Code CLI pre-instal
 - **Home Assistant Integration**: Access directly from your dashboard
 - **Panel Icon**: Quick access from the sidebar with the code-braces-box icon
 - **Shift+Enter**: Inserts a new line in Claude's input instead of sending it
-- **Key Bar on Phones**: Esc, arrow keys, Enter, Shift+Tab and a guarded Ctrl+C above the on-screen keyboard
+- **Key Bar on Phones**: Esc, arrow keys, Enter, Shift+Tab and a guarded Ctrl+C above the on-screen keyboard; holding ^C quits Claude
+- **Text Field on Phones**: ✎ opens a field where autocorrection, suggestions and dictation work as in other apps
 - **Auto-Continue (opt-in)**: After a usage limit, types `continue` once the limit has reset; off by default, switchable from the panel header
 - **Login Link as a Notification**: While Claude waits for a login, its link appears as a Home Assistant notification; `login_notification` turns it off
 - **Home Assistant Status Line**: Model, context, folder and plan limits under Claude's input, plus what in your home needs a look (alerts, repairs, backups, disk, updates, batteries), refreshed every 30 s

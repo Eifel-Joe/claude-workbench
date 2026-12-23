@@ -1,5 +1,42 @@
 # Changelog
 
+## 3.6.9
+
+### ✨ New Feature - A text field for phones, where the keyboard works as usual
+- **✎ on the key bar opens a text field above it.** Autocorrection, capital
+  letters, suggestions, dictation and the full stop from two spaces work there.
+  The terminal's own input prevents all of that. Return makes a new line, **⬆**
+  sends. Typing directly into the terminal works as before, and a computer
+  without a touchscreen sees no difference.
+- **Enter is pressed only once the terminal shows your text.** So sending cannot
+  confirm a menu that opened while you were writing, and nothing counts as sent
+  while the connection is gone; the text then stays in the field and the panel
+  says so.
+- Unsent text survives a reload and leaving the panel, until you close the tab
+  or the app.
+- The field and the look at the screen before Enter are our own. Thanks to
+  **Neil Sleightholm** (nsleigh, ESJavadex/claude-code-ha#88,
+  ESJavadex/claude-code-ha@4bfd6c77) for putting Home Assistant's page back after
+  iOS scrolled it, and for Ctrl+Enter, and to **owine**
+  (owine/claude-terminal-home-assistant#589) for sending the text as one cleaned
+  paste and keeping it when the terminal is not ready.
+
+### ✨ New Feature - Hold ^C on the key bar to quit Claude
+- **Holding ^C for a second quits Claude and opens the session picker.** Claude
+  quits on two quick Ctrl+C, and the key bar lets only one through every two
+  seconds, so that was not possible on a phone. The lock against a double tap
+  stays; a second tap now says how to quit.
+- While Claude works or a menu or question is open, holding only cancels that.
+  Hold again to quit.
+- Holding is our own addition to the key bar, whose idea came from **mattbsea**
+  (mattbsea/home-assistant-addons@ed215953), **weiting-tw**
+  (weiting-tw/home-assistant-addons@fe0a4ec9) and **marcjay**
+  (marcjay/claude-code-ha@f6674b77).
+
+### 📚 Documentation - What two Ctrl+C do
+- The documentation said they end the session. They quit Claude, and the session
+  picker follows.
+
 ## 3.6.8
 
 ### 🐛 Bug Fix - The iPhone keyboard no longer covers prompt and key bar

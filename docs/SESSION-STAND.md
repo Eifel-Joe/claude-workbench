@@ -1,5 +1,36 @@
 # Sitzungsstand
 
+## 2026-12-23 (28) — 3.6.9 Textfeld am Handy, ^C halten (n80, n81)
+
+### Stand
+- Spec `docs/specs/2026-12-23-round-3.6.9-design.md` (mit den Messungen am echten Claude), Plan
+  `docs/plans/2026-12-23-round-3.6.9.md`, Branch `feat/round-3.6.9` von `main` (`d7df1f09`). Spec und Plan freigegeben.
+- n80 `installKeyBar` in `workbench-ui.js` (`sendTwice`, `lockKey`). n81 `public/compose-field.js`, verdrahtet in
+  `installComposeField` in `index.html`. Hinweiszeile `#key-hint`.
+- `ci-real-terminal.mjs` bedient jetzt auch das echte Claude Code im Image, `fake-claude-api.mjs` antwortet ihm.
+- Lokal grün: alle geänderten Einzelsuiten, alle Browser-Tests in Chromium und WebKit.
+  unbestätigt bis CI: `ci-real-terminal.mjs`, `run-tests.sh` vollständig.
+- unbestätigt bis zum echten iPhone: Autokorrektur, Diktieren und Doppel-Leerzeichen im Feld, ob iOS die Seite
+  verschiebt und sie zurückkommt, ob Halten weder Menü noch Lupe zeigt.
+
+### Verworfen
+- Autokorrektur am Eingabefeld von xterm.js: Text käme doppelt (xtermjs/xterm.js#6060, xtermjs/xterm.js#6078).
+- ^C senden, bis Claude weg ist: Ein drittes trifft die Sitzungsauswahl und beendet sie.
+- Enter gleich nach dem Einfügen: Im `/model`-Menü verschwindet der Text und Enter wählt ein Modell.
+
+### Fallen
+- Claude Code lässt sich ohne Konto im Pseudo-Terminal messen: `CLAUDE_CONFIG_DIR` mit vorbereiteter `.claude.json`,
+  Wegwerf-Schlüssel und `ANTHROPIC_BASE_URL` auf einen eigenen Server (`tests/browser/fake-claude-api.mjs`).
+- `test-image-service.js` nicht neben fünf Browser-Suiten starten: Der Dienst braucht dann zu lange zum Hochfahren.
+- ⬆ und ✎ zeichnet iOS ohne U+FE0E als buntes Emoji.
+
+### Nächste Schritte
+- PR, CI grün; danach Hauptsitzung: Merge, Release (`docs/release-notes-3.6.9.md`), HA-Update, Prüfung am
+  echten iPhone.
+
+### Empfohlene Skills
+- `task-loop`, `release-weg`.
+
 ## 2026-12-23 (27) — 3.6.8 Handy-Bedienung und Anmeldehilfe (n55, p02, n57, n58)
 
 ### Stand
