@@ -1,5 +1,38 @@
 # Sitzungsstand
 
+## 2026-12-23 (27) — 3.6.8 Handy-Bedienung und Anmeldehilfe (n55, p02, n57, n58)
+
+### Stand
+- Spec `docs/specs/2026-12-23-round-3.6.8-design.md`, Plan `docs/plans/2026-12-23-round-3.6.8.md`,
+  Branch `feat/round-3.6.8` von `main` (`8de38574`). Spec und Plan freigegeben.
+- n55 `claude-auth-helper.sh` nur noch Tipps und `claude`. n57 schmale Fassung, `get_user_choice` liest
+  zeichenweise; `reset_terminal` vor jedem Menü (Absturz von Claude, Nachtrag). p02 `public/viewport-fit.js`. n58 `public/terminal-text-size.js`, Knopf `#text-size`.
+- Browser-Tests teilen sich `tests/browser/panel-server.mjs` (echte Seite, nachgestelltes Terminal und äußeres
+  Fenster). `ci-real-terminal.mjs` prüft das Panel in der CI mit echtem ttyd und tmux.
+- Lokal grün: alle geänderten Einzelsuiten, Browser-Tests in Chromium und WebKit.
+  unbestätigt bis CI: Boot-Test, `ci-real-terminal.mjs`, `test-production-run.sh` (jq fehlt lokal).
+- Opus-Review: kein Critical; zwei Important behoben (Abstand der Tastenleiste blieb nach ganz nach unten
+  geschobenem Ausschnitt stehen; `ci-real-terminal.mjs` verglich Spalten zweier xterm-Renderer), vier Minor behoben.
+- unbestätigt: was iOS am echten iPhone meldet, und der Abstand zur Home-Leiste bei offener Tastatur.
+
+### Verworfen
+- Kürzen auch beim Zoomen (Vorlagen): Das Terminal bräche beim Vergrößern um. Maß ist `height × scale`.
+- Fokus nach dem Größenfeld zurückgeben (Vorlagen): öffnet am Handy die Tastatur. Der Fokus geht gar nicht weg.
+- Zeilenweises Lesen in der Sitzungsauswahl: Getipptes wäre nach dem Neuzeichnen unsichtbar.
+
+### Fallen
+- Nach `if befehl; then …; fi` ohne `else` ist `$?` 0. Den Status von `read -t` vorher merken.
+- Ein `disabled`-Knopf bekommt kein `mousedown`, ein Tippen darauf nimmt dem Terminal den Fokus. Deshalb
+  `aria-disabled`; Playwright braucht dafür `force`.
+- Mit „Copy link“ ist der Kopf knapp über 700 px am vollsten, nicht am Handy.
+
+### Nächste Schritte
+- PR, CI grün; danach Hauptsitzung: Merge, Release (`docs/release-notes-3.6.8.md`), HA-Update, Prüfung
+  nach „Check after the update“ am echten iPhone.
+
+### Empfohlene Skills
+- `task-loop`, `release-weg`.
+
 ## 2026-12-22 (26) — 3.6.7 Version im Kopf, Login-Benachrichtigung, kleinere Backups (p22, p23, p09)
 
 ### Stand

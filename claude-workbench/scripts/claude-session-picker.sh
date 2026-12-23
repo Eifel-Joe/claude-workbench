@@ -41,11 +41,57 @@ get_claude_flags() {
     echo "$flags"
 }
 
+# The frame and the full labels need 64 columns. A phone in portrait shows about
+# 45, where they wrapped into a broken picture, so narrow terminals get a short
+# form (n57; Neil Sleightholm, ESJavadex/claude-code-ha#85).
+PICKER_WIDE_COLS=64
+
+# Width of the terminal on stdin. stty, because the image has no tput. Without
+# an answer (no terminal) the usual 80.
+term_cols() {
+    local size cols
+    size=$(stty size 2>/dev/null) || size=''
+    cols=${size#* }
+    case "$cols" in
+        ''|*[!0-9]*|0) cols=80 ;;
+    esac
+    [ "$size" != "$cols" ] || cols=80  # one number only: not a size
+    echo "$cols"
+}
+
+# The width the menu is drawn for, so header and menu agree and the wait for a
+# choice notices a change since then.
+is_narrow() {
+    [ "${MENU_COLS:-80}" -lt "$PICKER_WIDE_COLS" ]
+}
+
+# Claude puts the terminal in raw mode and turns on mouse and keyboard reports.
+# When it dies without undoing that (crash, kill, out of memory), the menu never
+# saw Enter and showed nothing that was typed, so it looked frozen (ESJavadex,
+# ESJavadex/claude-code-ha@ef8f83cb). ESC c clears every mode at once,
+# in tmux too (screen_write_reset), so no list of modes can fall behind Claude;
+# it only does not leave the alternate screen, hence the first sequence.
+# In main() before each menu, not in show_banner(): a redraw while the choice is
+# being typed would switch the line mode back on under get_user_choice.
+reset_terminal() {
+    stty sane 2>/dev/null || return 0  # not a terminal
+    printf '\033[?1049l\033c'
+}
+
 show_banner() {
+    MENU_COLS=$(term_cols)
     clear
+    if is_narrow; then
+        local rule
+        printf -v rule '%*s' "$MENU_COLS" ''
+        echo "🤖 Claude Workbench · Session Picker"
+        echo "${rule// /═}"
+        echo ""
+        return
+    fi
     echo "╔══════════════════════════════════════════════════════════════╗"
     echo "║                    🤖 Claude Workbench                       ║"
-    echo "║                   Interactive Session Picker                ║"
+    echo "║                   Interactive Session Picker                 ║"
     echo "╚══════════════════════════════════════════════════════════════╝"
     echo ""
 }
@@ -151,43 +197,128 @@ update_menu_label() {
     fi
 }
 
-show_menu() {
-    local ver
-    ver=$(claude_version_label)
+# What the menu says about Claude: runs it and may ask the npm registry, so once
+# per menu and not for every redraw.
+load_menu_facts() {
+    MENU_VERSION=$(claude_version_label)
+    MENU_UPDATE_LABEL=""
+    if is_persistent_claude_enabled; then
+        MENU_UPDATE_LABEL=$(update_menu_label)
+    fi
+}
 
-    echo "Claude Code version: $ver"
+# 🔧, not the gear with its emoji selector: that one is one cell wide in some
+# terminals and two in others, so the text after it never lines up everywhere.
+show_menu() {
+    if is_narrow; then
+        echo "Claude Code: ${MENU_VERSION% (Claude Code)}"
+        echo ""
+        echo "Choose a session:"
+        echo ""
+        echo "  1) 🆕 New session (default)"
+        echo "  2) ⏩ Continue last conversation (-c)"
+        echo "  3) 📋 Resume a conversation (-r)"
+        echo "  4) 🔧 Custom command (manual flags)"
+        echo "  5) 🔐 Claude login help"
+        echo "  6) 🐙 GitHub CLI login"
+        if is_persistent_claude_enabled; then
+            local detail=${MENU_UPDATE_LABEL#Update Claude Code (}
+            echo "  ${NUM_UPDATE}) 🔄 Update Claude Code"
+            echo "        ${detail%)}"
+        fi
+        echo "  ${NUM_BASH}) 🐚 Bash shell"
+        echo "  ${NUM_EXIT}) ❌ Exit"
+        echo ""
+        return
+    fi
+
+    echo "Claude Code version: $MENU_VERSION"
     echo ""
     echo "Choose your Claude session type:"
     echo ""
     echo "  1) 🆕 New interactive session (default)"
     echo "  2) ⏩ Continue most recent conversation (-c)"
     echo "  3) 📋 Resume from conversation list (-r)"
-    echo "  4) ⚙️  Custom Claude command (manual flags)"
+    echo "  4) 🔧 Custom Claude command (manual flags)"
     echo "  5) 🔐 Claude authentication helper"
     echo "  6) 🐙 GitHub CLI login (gh auth)"
     if is_persistent_claude_enabled; then
-        echo "  ${NUM_UPDATE}) 🔄 $(update_menu_label)"
+        echo "  ${NUM_UPDATE}) 🔄 ${MENU_UPDATE_LABEL}"
     fi
     echo "  ${NUM_BASH}) 🐚 Drop to bash shell"
     echo "  ${NUM_EXIT}) ❌ Exit"
     echo ""
 }
 
-get_user_choice() {
-    local choice
-    # Send prompt to stderr to avoid capturing it with the return value
-    printf "Enter your choice [1-%s] (default: 1): " "$NUM_EXIT" >&2
-    read -r choice
-    
-    # Default to 1 if empty
-    if [ -z "$choice" ]; then
-        choice=1
-    fi
-    
-    # Trim whitespace and return only the choice
-    choice=$(echo "$choice" | tr -d '[:space:]')
-    echo "$choice"
+show_prompt() {
+    printf "Enter your choice [1-%s] (default: 1): " "$NUM_EXIT"
 }
+
+# Prints the choice; everything on screen goes to stderr. A subshell, so the
+# terminal's settings and the trap that restores them end with it.
+#
+# The menu is often drawn before anyone sees it: at the start of the app tmux has
+# 80 columns until a browser connects. So the width is checked every second, and
+# the menu is drawn again when it changed.
+# Read key by key instead of line by line, because a line that is only half typed
+# stays invisible after a redraw: whoever typed 3, turned the phone and typed 3
+# again chose "33". `read -e` would show it, but loses it at every time limit.
+# See tests/test-session-picker.sh and, for the real tmux, tests/ci-boot-smoke.sh.
+get_user_choice() (
+    typed=""
+    escape=""
+    drawn_cols=${MENU_COLS:-$(term_cols)}
+
+    saved_tty=$(stty -g 2>/dev/null)
+    if [ -n "$saved_tty" ]; then
+        trap 'stty "$saved_tty"' EXIT  # also on Ctrl+C
+        stty -icanon -echo
+    fi
+
+    show_prompt >&2
+    while :; do
+        status=0
+        IFS= read -rsn1 -t 1 key || status=$?
+        if [ "$status" -eq 0 ]; then
+            # Enter; a carriage return where the terminal does not translate it.
+            [ -n "$key" ] && [ "$key" != $'\r' ] || break
+            # Arrow keys and paste markers arrive as several characters: skip all.
+            case "$escape$key" in
+                $'\e[') escape=csi; continue ;;
+                $'\eO') escape=ss3; continue ;;
+                csi[[:alpha:]~@]|ss3?) escape=""; continue ;;
+                csi?) continue ;;
+            esac
+            escape=""
+            case "$key" in
+                $'\e') escape=$key ;;
+                $'\177'|$'\b')
+                    if [ -n "$typed" ]; then
+                        typed=${typed%?}
+                        printf '\b \b' >&2
+                    fi
+                    ;;
+                [[:cntrl:]]) ;;
+                *)
+                    typed+=$key
+                    printf '%s' "$key" >&2
+                    ;;
+            esac
+            continue
+        fi
+        # Over 128 is the time limit, anything else the end of the input.
+        [ "$status" -gt 128 ] || break
+        if [ "$(term_cols)" != "$drawn_cols" ]; then
+            { show_banner; show_menu; show_prompt; printf '%s' "$typed"; } >&2
+            drawn_cols=$MENU_COLS
+        fi
+    done
+    echo "" >&2
+
+    # Default to 1 if empty; the choice without spaces.
+    typed=${typed//[[:space:]]/}
+    echo "${typed:-1}"
+)
 
 launch_claude_new() {
     claude_runs_here || return 0
@@ -270,9 +401,9 @@ launch_update_claude() {
 }
 
 launch_auth_helper() {
-    # The helper pipes into and finally execs claude.
+    # The helper execs claude.
     claude_runs_here || return 0
-    echo "🔐 Starting Claude authentication helper..."
+    echo "🔐 Opening the Claude login help..."
     sleep 1
     /opt/scripts/claude-auth-helper.sh
 }
@@ -318,8 +449,8 @@ launch_github_auth() {
     echo ""
     echo "Choose authentication method:"
     echo ""
-    echo "  1) 🌐 Browser login (if you have browser access)"
-    echo "  2) 🔑 Token login (recommended for containers)"
+    echo "  1) 🌐 Browser login"
+    echo "  2) 🔑 Token login (recommended)"
     echo ""
     printf "Choice [1-2] (default: 2): " >&2
     read -r method_choice
@@ -331,7 +462,7 @@ launch_github_auth() {
     else
         echo "To create a personal access token:"
         echo ""
-        echo "  1. Go to: https://github.com/settings/tokens"
+        echo "  1. Open https://github.com/settings/tokens"
         echo "  2. Click 'Generate new token (classic)'"
         echo "  3. Select scopes: repo, read:org, workflow"
         echo "  4. Generate and copy the token"
@@ -377,7 +508,9 @@ exit_session_picker() {
 main() {
     while true; do
         compute_menu_numbers
+        reset_terminal
         show_banner
+        load_menu_facts
         show_menu
         choice=$(get_user_choice)
 

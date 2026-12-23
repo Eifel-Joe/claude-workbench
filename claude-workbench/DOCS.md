@@ -92,6 +92,17 @@ The app offers several configuration options:
   ```
 - Restarting the app loads it as well
 
+### Terminal Text Size
+
+- **Aa** in the panel header opens **A−** / size / **A+**, from 8 to 32 pixels.
+  Tap the size to go back to 13. The buttons go away by themselves after three
+  seconds.
+- The size belongs to the browser you set it in, so a phone and a large screen
+  can differ. It only changes the terminal, not the rest of Home Assistant.
+- All browsers share one terminal session, and its width follows the one used
+  last. After using your phone, a window still open on a computer shows the
+  phone's width until you type there.
+
 ### Copying Text Out of the Terminal
 
 There are five ways, and which ones you need depends on the device:
@@ -386,6 +397,13 @@ this one directly.
 - If Claude doesn't start automatically, choose "🐚 Drop to bash shell" in the session menu and run `claude` to see its output
 - If you see permission errors, try restarting the app
 - If you have authentication issues, try logging out and back in
+- A login code only works in the Claude that showed its link. Paste it there; a
+  code entered into another Claude becomes an ordinary message. **Claude
+  authentication helper** in the session picker (on a phone: **Claude login
+  help**) lists the ways to open the link
+  and to paste the code
+- `/config/auth-code.txt` is not used any more since 3.6.8. Delete the file if
+  you still have it: it is part of every Home Assistant backup
 - Check the app logs for any error messages
 
 ## Credits

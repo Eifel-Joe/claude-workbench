@@ -139,10 +139,10 @@ launch_claude_continue < /dev/null > /dev/null 2>&1
 launch_claude_resume < /dev/null > /dev/null 2>&1
 printf 'foo\n' | launch_claude_custom > /dev/null 2>&1
 [ ! -s "$claude_calls" ] || fail "kvm64: the picker still ran Claude: $(cat "$claude_calls")"
-# The auth helper pipes into and finally execs claude; it must not even start.
+# The auth helper execs claude; it must not even start.
 out=$(launch_auth_helper < /dev/null 2>&1)
 case "$out" in
-    *"Starting Claude authentication helper"*) fail "kvm64: auth helper still starts: $out" ;;
+    *"Opening the Claude login help"*) fail "kvm64: auth helper still starts: $out" ;;
     *"cannot run on this CPU"*) ;;
     *) fail "kvm64: auth helper does not explain: $out" ;;
 esac

@@ -133,7 +133,7 @@
 
         /* Phone key bar: touch devices only, the container's last row, so it
            sits right above the on-screen keyboard (trackOnScreenKeyboard
-           sizes the container to the visible viewport). */
+           ends the container there). */
         #key-bar {
             display: none;
             flex-shrink: 0;
@@ -143,6 +143,11 @@
             padding-bottom: max(4px, env(safe-area-inset-bottom));
             background: #2d2d2d;
             border-top: 1px solid #3d3d3d;
+        }
+
+        /* The keyboard covers the home bar already. */
+        #container.above-keyboard #key-bar {
+            padding-bottom: 4px;
         }
 
         #key-bar button {
@@ -483,6 +488,65 @@
             background: #1a7f37;
         }
 
+        /* Aa: one button, so the row still fits on a phone; A− / size / A+
+           open below it. */
+        #text-size {
+            position: relative;
+        }
+
+        #text-size-popover {
+            position: absolute;
+            top: calc(100% + 6px);
+            /* Aa is the first of the buttons, so the room is to its right. */
+            left: 0;
+            z-index: 1000;
+            display: flex;
+            gap: 4px;
+            padding: 6px;
+            background: #2d2d2d;
+            border: 1px solid #3d3d3d;
+            border-radius: 6px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+        }
+
+        #text-size-popover[hidden] {
+            display: none;
+        }
+
+        #text-size-popover button {
+            width: 44px;
+            height: 40px;
+            border: none;
+            border-radius: 4px;
+            background: #007acc;
+            color: white;
+            font-size: 14px;
+            cursor: pointer;
+            touch-action: manipulation;
+        }
+
+        #text-size-popover button[aria-disabled="true"] {
+            background: #555;
+            cursor: not-allowed;
+            opacity: 0.5;
+        }
+
+        #text-size-popover #text-size-value {
+            background: #3d3d3d;
+        }
+
+        /* Closer together, or six buttons do not fit: as icons into 320 px,
+           with their labels just above 700 px (tests/browser/test-header.mjs). */
+        @media (max-width: 800px) {
+            #header {
+                padding: 8px;
+            }
+
+            #header-actions {
+                gap: 6px;
+            }
+        }
+
         /* Phones: the button labels do not fit next to the title. */
         @media (max-width: 700px) {
             #header-title {
@@ -534,6 +598,22 @@
                 font-size: 13px;
             }
         }
+
+        /* The smallest phones, for a time like "11:58 PM" next to "Copy link". */
+        @media (max-width: 360px) {
+            #header {
+                padding: 8px 4px;
+            }
+
+            #header-actions {
+                gap: 4px;
+            }
+
+            #auto-continue-btn {
+                gap: 2px;
+                padding: 0 4px;
+            }
+        }
     </style>
 </head>
 <body>
@@ -542,6 +622,16 @@
             <div id="header-title"><span>Claude Workbench</span><span id="app-version"></span><span id="app-tagline"> - Voice & image support</span></div>
             <div id="header-actions">
                 <span id="status"></span>
+                <div id="text-size">
+                    <button type="button" id="text-size-btn" class="header-btn" title="Terminal text size" aria-label="Terminal text size" aria-expanded="false">
+                        <span>Aa</span>
+                    </button>
+                    <div id="text-size-popover" role="group" aria-label="Terminal text size" hidden>
+                        <button type="button" id="text-size-smaller" aria-label="Smaller text">A−</button>
+                        <button type="button" id="text-size-value" title="Back to the default size"></button>
+                        <button type="button" id="text-size-larger" aria-label="Larger text">A+</button>
+                    </div>
+                </div>
                 <button id="auto-continue-btn" class="header-btn" title="Auto-continue after a usage limit" data-enabled="">
                     <span>⏩</span>
                     <span class="btn-label">Auto-continue: ?</span>
@@ -623,6 +713,8 @@
 
     <script src="terminal-clipboard.js"></script>
     <script src="workbench-ui.js"></script>
+    <script src="viewport-fit.js"></script>
+    <script src="terminal-text-size.js"></script>
     <script>
         let ttydPort = 7681;
         let uploadDir = '/data/images';
@@ -784,6 +876,64 @@
             }
         });
 
+        // Aa in the header: the terminal's text size in this browser
+        // (terminal-text-size.js).
+        const textSize = installTextSize();
+
+        function installTextSize() {
+            const wrap = document.getElementById('text-size');
+            const button = document.getElementById('text-size-btn');
+            const popover = document.getElementById('text-size-popover');
+            const smaller = document.getElementById('text-size-smaller');
+            const value = document.getElementById('text-size-value');
+            const larger = document.getElementById('text-size-larger');
+            const { create, browserStorage, MIN_SIZE, MAX_SIZE } = ClaudeTerminalTextSize;
+
+            const control = create({
+                storage: browserStorage(window),
+                onChange(size) {
+                    value.textContent = size;
+                    value.setAttribute('aria-label', `${size} pixels, back to the default size`);
+                    // Not `disabled`: such a button swallows the mousedown
+                    // below, and the tap would close the phone's keyboard.
+                    smaller.setAttribute('aria-disabled', String(size <= MIN_SIZE));
+                    larger.setAttribute('aria-disabled', String(size >= MAX_SIZE));
+                }
+            });
+
+            // The terminal keeps the focus, as with the key bar (installKeyBar
+            // in workbench-ui.js, also why it is not pointerdown): an open
+            // keyboard stays open, a closed one closed. Giving the focus back
+            // afterwards, as both models do, opens it on a phone.
+            wrap.addEventListener('mousedown', (e) => e.preventDefault());
+
+            // Taps into the terminal never reach this document, so the popover
+            // also closes by itself.
+            let idle;
+            const show = (open) => {
+                clearTimeout(idle);
+                popover.hidden = !open;
+                button.setAttribute('aria-expanded', String(open));
+                if (open) idle = setTimeout(() => show(false), 3000);
+            };
+            const use = (change) => () => {
+                change();
+                show(true);
+            };
+
+            button.addEventListener('click', () => show(popover.hidden));
+            smaller.addEventListener('click', use(() => control.step(-1)));
+            larger.addEventListener('click', use(() => control.step(1)));
+            value.addEventListener('click', use(() => control.reset()));
+            document.addEventListener('pointerdown', (e) => {
+                if (!wrap.contains(e.target)) show(false);
+            });
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') show(false);
+            });
+            return control;
+        }
+
         // Fixes mouse-selection copy and Claude Code's /copy (OSC 52) inside ttyd.
         let clipboardBridge = null;
 
@@ -794,6 +944,8 @@
                 return;
             }
             clipboardBridge = bridge.attach(iframe, {
+                // Every new terminal starts with ttyd's own text size.
+                onReady: () => textSize.attach(iframe.contentWindow.term),
                 onError: (err) => console.error('Clipboard bridge failed:', err),
                 onTimeout: () => console.warn('Terminal did not expose window.term, clipboard bridge inactive'),
                 // Only reachable for /copy on a plain-HTTP origin, where the
@@ -1211,23 +1363,33 @@
         });
 
         // --- Keep the prompt above the on-screen keyboard ---
-        // interactive-widget in the viewport meta does this on Chrome. Safari
-        // ignores it, so follow the visual viewport as well; shrinking the
-        // container makes the iframe fire resize and ttyd refits.
+        // interactive-widget in the viewport meta does this on Chrome when this
+        // page is on its own. In Home Assistant it is an iframe, and Safari
+        // ignores that setting anyway, so follow the visual viewports
+        // (viewport-fit.js); shrinking the container makes the iframe fire
+        // resize and ttyd refits.
 
         function trackOnScreenKeyboard() {
-            const viewport = window.visualViewport;
             const container = document.getElementById('container');
-            if (!viewport || !container) return;
+            if (!window.visualViewport) return;
 
             let settle;
+            let height;
 
             const apply = () => {
-                // A bogus height would collapse the terminal entirely.
-                if (viewport.height < 120) return;
-                container.style.height = viewport.height + 'px';
+                const room = ClaudeViewportFit.fit(window.visualViewport, ClaudeViewportFit.outerViewport(window));
+                if (!room) return;
                 // iOS pans the layout viewport when an input takes focus.
                 window.scrollTo(0, 0);
+                // Before the height is compared: moved down completely, it is
+                // the same with and without a keyboard.
+                container.classList.toggle('above-keyboard', room.aboveKeyboard);
+                // Moving around while zoomed in fires these events too. Without
+                // a new height there is nothing to settle, and scrolling to the
+                // bottom would take away what is being read.
+                if (room.height === height) return;
+                height = room.height;
+                container.style.height = height + 'px';
 
                 // The keyboard animates, so the height arrives in steps. Pin to
                 // the bottom once it stops moving, rather than on every step -
@@ -1240,8 +1402,7 @@
                 }, 150);
             };
 
-            viewport.addEventListener('resize', apply);
-            viewport.addEventListener('scroll', apply);
+            ClaudeViewportFit.watch(window, apply);
             apply();
         }
 
