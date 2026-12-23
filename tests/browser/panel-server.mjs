@@ -41,11 +41,14 @@ window.addPanel = () => {
 
 // What the panel uses of ttyd's terminal. Its size follows the window and the
 // font size, as with the real one (tests/browser/ci-real-terminal.mjs has that).
+// `sent` has what went in: [data, true] for keys, [text, 'paste'] for pastes. A
+// paste shows on the screen, unless the test sets window.echo = false.
 const terminalPage = `<!doctype html><meta name="viewport" content="width=device-width">
 <style>html, body { margin: 0; height: 100% }</style>
 <div id="terminal" style="height:100%"><textarea style="position:absolute;opacity:0;font-size:16px"></textarea></div>
 <script>
 window.sent = [];
+window.lines = ['> '];
 const element = document.getElementById('terminal');
 window.term = {
     element, textarea: document.querySelector('textarea'), options: { fontSize: 13 }, modes: {},
@@ -55,10 +58,19 @@ window.term = {
         this.cols = Math.floor(innerWidth / (this.options.fontSize * 0.6));
         this.rows = Math.floor(innerHeight / (this.options.fontSize * 1.2));
     },
-    buffer: { active: { length: 0, baseY: 0, viewportY: 0, getLine() {} } },
+    buffer: { active: { get length() { return lines.length; }, baseY: 0, viewportY: 0,
+        getLine(y) { return y in lines ? { isWrapped: false, translateToString: () => lines[y] } : undefined; } } },
     parser: { registerOscHandler() {} },
     onSelectionChange() {}, getSelection() { return ''; }, scrollToBottom() {}, registerLinkProvider() {},
-    focus() { this.textarea.focus(); }, input(data, user) { sent.push([data, user]); }
+    focus() { this.textarea.focus(); },
+    input(data, user) {
+        sent.push([data, user]);
+        if (data === '\\r') lines.push('> ');
+    },
+    paste(text) {
+        sent.push([text, 'paste']);
+        if (window.echo !== false) lines.push(...text.split('\\n'));
+    }
 };
 term.fit();
 addEventListener('resize', () => term.fit());

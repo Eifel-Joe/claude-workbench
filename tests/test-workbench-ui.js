@@ -149,11 +149,11 @@ function fakeBar(keys) {
             listenerOptions[type] = opts;
         },
         listenerOptions,
-        fire(type, target) {
-            const e = {
+        fire(type, target, extra) {
+            const e = Object.assign({
                 type, target, prevented: false,
                 preventDefault() { this.prevented = true; },
-            };
+            }, extra);
             for (const fn of listeners[type] || []) fn(e);
             return e;
         },
@@ -170,6 +170,7 @@ function fakeBar(keys) {
             getAttribute(n) { return Object.prototype.hasOwnProperty.call(this.attrs, n) ? this.attrs[n] : null; },
             setAttribute(n, v) { this.attrs[n] = String(v); },
             removeAttribute(n) { delete this.attrs[n]; },
+            getBoundingClientRect: () => ({ left: 300, right: 360, top: 800, bottom: 840 }),
             classList: {
                 add: (c) => classes.add(c),
                 remove: (c) => classes.delete(c),
@@ -376,6 +377,236 @@ test('key bar buttons show no iOS callout menu on a long press', () => {
 test('key bar keeps clear of the iPhone home bar', () => {
     assert.match(cssBlock('#key-bar'),
         /padding-bottom:\s*max\(4px,\s*env\(safe-area-inset-bottom\)\);/);
+});
+
+// --- Holding ^C (n80) ---
+
+// A clock whose timers run when the test moves it.
+function fakeClock() {
+    const timers = new Map();
+    let id = 0;
+    return {
+        t: 0,
+        now() { return this.t; },
+        setTimeout(fn, ms) { timers.set(++id, { fn, at: this.t + ms }); return id; },
+        clearTimeout(n) { timers.delete(n); },
+        advance(ms) {
+            const end = this.t + ms;
+            for (;;) {
+                const next = [...timers].filter(([, x]) => x.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+                if (!next) break;
+                timers.delete(next[0]);
+                this.t = next[1].at;
+                next[1].fn();
+            }
+            this.t = end;
+        },
+    };
+}
+
+const ON_KEY = { isPrimary: true, button: 0, pointerId: 1, clientX: 330, clientY: 820 };
+const BESIDE = { ...ON_KEY, clientX: 200 };
+
+function holdSetup() {
+    const clock = fakeClock();
+    const bar = fakeBar(ALL_KEYS);
+    const state = { term: fakeTerm(), blocked: 0 };
+    ui.installKeyBar(bar, () => state.term, {
+        now: () => clock.now(),
+        setTimeout: (fn, ms) => clock.setTimeout(fn, ms),
+        clearTimeout: (n) => clock.clearTimeout(n),
+        onBlocked: () => { state.blocked++; },
+    });
+    const key = bar.buttons['ctrl-c'];
+    return Object.assign(state, {
+        clock, bar, key,
+        press: (extra) => bar.fire('pointerdown', key, { ...ON_KEY, ...extra }),
+        // What a browser does when the finger leaves the screen on the key.
+        release: () => { bar.fire('pointerup', key, ON_KEY); bar.fire('click', key); },
+        sent: () => state.term.sent.map(([data]) => data).join(''),
+    });
+}
+
+test('holding ^C for a second sends it twice, and letting go adds nothing', () => {
+    const s = holdSetup();
+    s.press();
+    assert.equal(s.key.classList.contains('key-holding'), true);
+    s.clock.advance(999);
+    assert.equal(s.sent(), '');
+    s.clock.advance(1);
+    assert.equal(s.sent(), '\x03');
+    assert.equal(s.key.classList.contains('key-holding'), false);
+    assert.equal(s.key.textContent, 'wait');
+    s.clock.advance(249);
+    assert.equal(s.sent(), '\x03');
+    s.clock.advance(1);
+    assert.equal(s.sent(), '\x03\x03');
+    assert.deepEqual(s.term.sent[1], ['\x03', true]);
+    s.clock.advance(5000);              // the finger stays down
+    s.release();
+    assert.equal(s.sent(), '\x03\x03');
+});
+
+test('after holding, ^C stays locked for two seconds from the second one', () => {
+    const s = holdSetup();
+    s.press();
+    s.clock.advance(1250);
+    s.release();
+    s.clock.advance(1000);
+    // A third Ctrl+C would reach the session picker and end it.
+    s.press();
+    s.release();
+    s.press();
+    s.clock.advance(900);
+    s.release();
+    assert.equal(s.sent(), '\x03\x03');
+    assert.equal(s.key.textContent, 'wait');
+    s.clock.advance(100);
+    assert.equal(s.key.textContent, '^C');
+    assert.equal(s.key.getAttribute('aria-disabled'), null);
+    s.press();
+    s.release();
+    assert.equal(s.sent(), '\x03\x03\x03');
+});
+
+test('letting go before the second is up is a plain tap', () => {
+    const s = holdSetup();
+    s.press();
+    s.clock.advance(990);
+    s.release();
+    assert.equal(s.key.classList.contains('key-holding'), false);
+    s.clock.advance(3000);
+    assert.equal(s.sent(), '\x03');
+});
+
+test('moving the finger off the key calls it off, also when it comes back', () => {
+    const s = holdSetup();
+    s.press();
+    s.bar.fire('pointermove', s.key, { ...ON_KEY, clientX: 310 });   // still on it
+    assert.equal(s.key.classList.contains('key-holding'), true);
+    s.bar.fire('pointermove', s.key, BESIDE);
+    assert.equal(s.key.classList.contains('key-holding'), false);
+    s.bar.fire('pointermove', s.key, ON_KEY);
+    s.clock.advance(3000);
+    s.release();
+    assert.equal(s.sent(), '');
+    // The next tap counts again.
+    s.press();
+    s.release();
+    assert.equal(s.sent(), '\x03');
+});
+
+test('a mouse that leaves the key calls it off too', () => {
+    const s = holdSetup();
+    s.press();
+    s.bar.fire('pointerout', s.key, BESIDE);
+    s.clock.advance(3000);
+    assert.equal(s.sent(), '');
+});
+
+test('a cancelled touch sends nothing', () => {
+    const s = holdSetup();
+    s.press();
+    s.bar.fire('pointercancel', s.key, ON_KEY);
+    s.clock.advance(3000);
+    assert.equal(s.sent(), '');
+});
+
+test('a touch cancelled after holding leaves the next click alone', () => {
+    const s = holdSetup();
+    s.press();
+    s.clock.advance(1250);
+    s.bar.fire('pointercancel', s.key, ON_KEY);
+    s.clock.advance(2500);
+    s.bar.fire('click', s.key);
+    assert.equal(s.sent(), '\x03\x03\x03');
+});
+
+// Some browsers send no click after a long press, and a screen reader's click
+// comes without a pointerdown: it must not be taken for the missing one.
+test('a click long after holding is a new one', () => {
+    const s = holdSetup();
+    s.press();
+    s.clock.advance(1250);
+    s.bar.fire('pointerup', s.key, ON_KEY);
+    s.clock.advance(2500);
+    s.bar.fire('click', s.key);
+    assert.equal(s.sent(), '\x03\x03\x03');
+});
+
+test('a refused second tap says so, and holding works while the key is locked', () => {
+    const s = holdSetup();
+    s.press();
+    s.release();
+    assert.equal(s.blocked, 0);
+    s.clock.advance(200);
+    s.press();
+    s.release();
+    assert.equal(s.blocked, 1);
+    assert.equal(s.sent(), '\x03');
+    s.press();
+    s.clock.advance(1250);
+    s.release();
+    assert.equal(s.sent(), '\x03\x03\x03');
+    assert.equal(s.blocked, 1);
+});
+
+test('the lock of an earlier tap does not end the lock after holding', () => {
+    const s = holdSetup();
+    s.press();
+    s.release();
+    s.press();
+    s.clock.advance(2100);              // the tap's own two seconds are over
+    assert.equal(s.key.textContent, 'wait');
+    assert.equal(s.key.getAttribute('aria-disabled'), 'true');
+    s.clock.advance(2000);
+    assert.equal(s.key.getAttribute('aria-label'), 'Ctrl+C');
+});
+
+test('holding without a terminal uses nothing up', () => {
+    const s = holdSetup();
+    const term = s.term;
+    s.term = null;
+    s.press();
+    s.clock.advance(1250);
+    s.release();
+    assert.equal(s.key.textContent, '^C');
+    s.term = term;
+    s.press();
+    s.clock.advance(1250);
+    assert.equal(s.sent(), '\x03\x03');
+});
+
+test('a terminal that reloaded between the two gets no Ctrl+C', () => {
+    const s = holdSetup();
+    const first = s.term;
+    s.press();
+    s.clock.advance(1100);
+    s.term = fakeTerm();
+    s.clock.advance(1000);
+    assert.equal(s.sent(), '');
+    assert.equal(first.sent.length, 1);
+});
+
+test('only the first finger or the main mouse button holds, and only ^C', () => {
+    const s = holdSetup();
+    s.press({ isPrimary: false });
+    s.clock.advance(2000);
+    s.press({ button: 2 });
+    s.clock.advance(2000);
+    s.bar.fire('pointerdown', s.bar.buttons.esc, ON_KEY);
+    s.clock.advance(2000);
+    assert.equal(s.sent(), '');
+});
+
+test('a long press opens no menu, and pointerdown is still left alone', () => {
+    const s = holdSetup();
+    assert.equal(s.bar.fire('contextmenu', s.key).prevented, true);
+    assert.equal(s.press().prevented, false);
+});
+
+test('^C does not scroll or zoom under the finger', () => {
+    assert.match(cssBlock('#key-bar [data-key="ctrl-c"]'), /touch-action:\s*none;/);
 });
 
 test('the header names the version, or says that this is a local build', () => {

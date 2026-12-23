@@ -174,6 +174,57 @@
             color: #888;
         }
 
+        /* Held for a second it quits Claude (workbench-ui.js); a finger that
+           wobbles must not start to scroll or zoom instead. */
+        #key-bar [data-key="ctrl-c"] {
+            position: relative;
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        /* Fills up while held. It starts late, so a tap does not flicker. */
+        #key-bar [data-key="ctrl-c"]::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: rgba(217, 83, 79, 0.6);
+            transform: scaleX(0);
+            transform-origin: left;
+        }
+
+        #key-bar [data-key="ctrl-c"].key-holding::before {
+            transform: scaleX(1);
+            transition: transform 850ms linear 150ms;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            #key-bar [data-key="ctrl-c"].key-holding::before {
+                transition: transform 0s 150ms;
+            }
+        }
+
+        /* A line right above the key bar, over the terminal: the size of the
+           terminal must not change for it. */
+        #key-hint {
+            position: absolute;
+            left: 8px;
+            right: 8px;
+            bottom: 8px;
+            z-index: 900;
+            padding: 8px 12px;
+            border-radius: 4px;
+            background: #3d3d3d;
+            color: #fff;
+            font-size: 14px;
+            line-height: 1.35;
+            text-align: center;
+            pointer-events: none;
+        }
+
+        #key-hint:empty {
+            display: none;
+        }
+
         @media (any-pointer: coarse) {
             #key-bar {
                 display: flex;
@@ -660,6 +711,7 @@
             <div id="drop-zone">
                 <div id="drop-zone-text">Drop image here to upload</div>
             </div>
+            <div id="key-hint" role="status"></div>
         </div>
         <div id="key-bar" role="toolbar" aria-label="Terminal keys">
             <button type="button" tabindex="-1" data-key="esc" aria-label="Escape">Esc</button>
@@ -667,7 +719,7 @@
             <button type="button" tabindex="-1" data-key="down" aria-label="Arrow down">↓</button>
             <button type="button" tabindex="-1" data-key="enter" aria-label="Enter">↵</button>
             <button type="button" tabindex="-1" data-key="shift-tab" aria-label="Shift+Tab">⇧Tab</button>
-            <button type="button" tabindex="-1" data-key="ctrl-c" aria-label="Ctrl+C">^C</button>
+            <button type="button" tabindex="-1" data-key="ctrl-c" aria-label="Ctrl+C, hold to quit Claude">^C</button>
         </div>
     </div>
     <input type="file" id="file-input" accept="image/*">
@@ -874,7 +926,18 @@
             } catch {
                 return null;
             }
+        }, {
+            onBlocked: () => showKeyHint('Hold ^C to quit Claude')
         });
+
+        // One line above the key bar, for a moment.
+        let keyHintTimer;
+        function showKeyHint(text, ms = 3000) {
+            const hint = document.getElementById('key-hint');
+            clearTimeout(keyHintTimer);
+            hint.textContent = text;
+            keyHintTimer = setTimeout(() => { hint.textContent = ''; }, ms);
+        }
 
         // Aa in the header: the terminal's text size in this browser
         // (terminal-text-size.js).
