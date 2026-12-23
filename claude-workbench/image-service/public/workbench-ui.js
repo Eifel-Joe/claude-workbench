@@ -13,7 +13,7 @@
  * text in bracketed-paste markers.
  *
  * Phone key bar: Esc, arrows, Enter, Shift+Tab and a guarded Ctrl+C, sent the
- * same way (installKeyBar).
+ * same way (installKeyBar). Holding Ctrl+C quits Claude.
  */
 (function (root, factory) {
     'use strict';
@@ -98,18 +98,21 @@
     /**
      * Two Ctrl+C in a row quit Claude Code, which ends the tmux session; on a
      * phone a double tap is easy. Lets one through per window, counted from
-     * the last one let through.
+     * the last one let through. mark() counts one that was sent without asking
+     * (holding the key, see installKeyBar).
      */
     function createCtrlCGuard(now, windowMs) {
         var clock = now || Date.now;
         var span = windowMs === undefined ? 2000 : windowMs;
         var lastSent = null;
-        return function allow() {
+        function allow() {
             var t = clock();
             if (lastSent !== null && t - lastSent < span) return false;
             lastSent = t;
             return true;
-        };
+        }
+        allow.mark = function () { lastSent = clock(); };
+        return allow;
     }
 
     var KEYBAR_FLAG = '__claudeKeyBarInstalled';
@@ -124,6 +127,13 @@
      * (every iPhone browser) drop the click the tap would produce, so no key
      * arrives. Found and proven in a real browser by ESJavadex,
      * ESJavadex/claude-code-ha@ab961533; tests/browser covers it.
+     *
+     * Holding Ctrl+C for holdMs sends it twice, which quits an idle Claude (it
+     * waits 800 ms for the second one) and leads to the session picker. A busy
+     * Claude or an open dialog takes the two for itself; hold again then. Never
+     * more than two: a third would reach the session picker and end that as well,
+     * so the key and holding it stay locked for windowMs afterwards.
+     * onBlocked runs when a tap was refused, to tell people about holding.
      */
     function installKeyBar(bar, getTerm, options) {
         if (!bar || bar[KEYBAR_FLAG]) return false;
@@ -131,7 +141,11 @@
         var opts = options || {};
         var windowMs = opts.ctrlCWindowMs === undefined ? 2000 : opts.ctrlCWindowMs;
         var allowCtrlC = createCtrlCGuard(opts.now, windowMs);
+        var holdMs = opts.holdMs === undefined ? 1000 : opts.holdMs;
+        var holdGapMs = opts.holdGapMs === undefined ? 250 : opts.holdGapMs;
+        var clock = opts.now || Date.now;
         var later = opts.setTimeout || function (fn, ms) { return setTimeout(fn, ms); };
+        var cancelLater = opts.clearTimeout || function (id) { clearTimeout(id); };
         var originalLabel = null;
         var lockCount = 0;
 
@@ -151,38 +165,115 @@
         // empty: it must not cancel the click that follows.
         bar.addEventListener('touchstart', function () {}, { passive: true });
 
+        function usableTerm() {
+            var term = getTerm();
+            return term && typeof term.input === 'function' ? term : null; // null: start page
+        }
+
+        // Screen readers read aria-label, not the visible "wait": say the key is
+        // locked, and give back whatever label it had. The guard counts on the
+        // clock, the restore on a timer; a throttled page can let the next tap
+        // in before the timer fires. So the original is read only when the key
+        // is not locked, and only the newest timer restores it.
+        function lockKey(button, ms) {
+            if (button.getAttribute('aria-disabled') !== 'true') {
+                originalLabel = button.getAttribute('aria-label');
+            }
+            var lock = ++lockCount;
+            button.textContent = 'wait';
+            button.classList.add('key-wait');
+            button.setAttribute('aria-disabled', 'true');
+            button.setAttribute('aria-label', LOCKED_LABEL);
+            later(function () {
+                if (lock !== lockCount) return;
+                button.textContent = '^C';
+                button.classList.remove('key-wait');
+                button.removeAttribute('aria-disabled');
+                if (originalLabel === null) button.removeAttribute('aria-label');
+                else button.setAttribute('aria-label', originalLabel);
+            }, ms);
+        }
+
+        var hold = null;          // {button, timer} while a finger is on ^C
+        var holdLockedUntil = 0;  // after holding: no third Ctrl+C
+        // The click that belongs to a hold, or to a finger that left the key,
+        // must not send another one. It comes right after pointerup, but not in
+        // every browser, so a later click counts again (a screen reader's has no
+        // pointerdown that could reset this).
+        var swallowClickUntil = 0;
+        var CLICK_FOLLOWS_MS = 500;
+
+        function endHold(swallowClick) {
+            if (!hold) return;
+            cancelLater(hold.timer);
+            hold.button.classList.remove('key-holding');
+            hold = null;
+            if (swallowClick) swallowClickUntil = Infinity;
+        }
+
+        function sendTwice(button) {
+            endHold(true);
+            var term = usableTerm();
+            if (!term) return;
+            holdLockedUntil = clock() + holdGapMs + windowMs;
+            allowCtrlC.mark();
+            lockKey(button, holdGapMs + windowMs);
+            term.input(KEY_SEQUENCES['ctrl-c'], true);
+            later(function () {
+                // Another terminal by now: its Claude was not meant.
+                if (usableTerm() !== term) return;
+                allowCtrlC.mark();
+                term.input(KEY_SEQUENCES['ctrl-c'], true);
+            }, holdGapMs);
+        }
+
+        bar.addEventListener('pointerdown', function (e) {
+            endHold(false);
+            swallowClickUntil = 0;
+            var button = keyButton(e.target);
+            if (!button || button.dataset.key !== 'ctrl-c') return;
+            if (!e.isPrimary || e.button !== 0 || clock() < holdLockedUntil) return;
+            button.classList.add('key-holding');
+            hold = { button: button, timer: later(function () { sendTwice(button); }, holdMs) };
+        });
+        // A touch keeps reporting to the key it started on, so leaving it has to
+        // be measured; a mouse simply goes out.
+        bar.addEventListener('pointermove', function (e) {
+            if (!hold) return;
+            var box = hold.button.getBoundingClientRect();
+            if (e.clientX < box.left || e.clientX > box.right ||
+                e.clientY < box.top || e.clientY > box.bottom) endHold(true);
+        });
+        bar.addEventListener('pointerout', function () { endHold(true); });
+        bar.addEventListener('pointercancel', function () {
+            endHold(false);
+            swallowClickUntil = 0; // no click follows
+        });
+        bar.addEventListener('pointerup', function () {
+            endHold(false);
+            if (swallowClickUntil === Infinity) swallowClickUntil = clock() + CLICK_FOLLOWS_MS;
+        });
+        // Android opens a menu on a long press (iOS: -webkit-touch-callout).
+        bar.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
         bar.addEventListener('click', function (e) {
             var button = keyButton(e.target);
             if (!button) return;
-            var term = getTerm();
-            if (!term || typeof term.input !== 'function') return; // start page
             var name = button.dataset.key;
+            if (name === 'ctrl-c' && clock() < swallowClickUntil) {
+                swallowClickUntil = 0;
+                return;
+            }
+            var term = usableTerm();
+            if (!term) return;
             var seq = keySequence(name, term);
             if (seq === null) return;
             if (name === 'ctrl-c') {
-                if (!allowCtrlC()) return;
-                // Screen readers read aria-label, not the visible "wait": say
-                // the key is locked, and give back whatever label it had.
-                // The guard counts on the clock, the restore on a timer; a
-                // throttled page can let the next tap in before the timer
-                // fires. So the original is read only when the key is not
-                // locked, and only the newest timer restores it.
-                if (button.getAttribute('aria-disabled') !== 'true') {
-                    originalLabel = button.getAttribute('aria-label');
+                if (!allowCtrlC()) {
+                    if (opts.onBlocked && clock() >= holdLockedUntil) opts.onBlocked();
+                    return;
                 }
-                var lock = ++lockCount;
-                button.textContent = 'wait';
-                button.classList.add('key-wait');
-                button.setAttribute('aria-disabled', 'true');
-                button.setAttribute('aria-label', LOCKED_LABEL);
-                later(function () {
-                    if (lock !== lockCount) return;
-                    button.textContent = '^C';
-                    button.classList.remove('key-wait');
-                    button.removeAttribute('aria-disabled');
-                    if (originalLabel === null) button.removeAttribute('aria-label');
-                    else button.setAttribute('aria-label', originalLabel);
-                }, windowMs);
+                lockKey(button, windowMs);
             }
             term.input(seq, true);
         });

@@ -37,9 +37,9 @@
     }
 
     /** The browser's storage, or null where even looking at it is refused. */
-    function browserStorage(win) {
+    function browserStorage(win, kind) {
         try {
-            return win.localStorage || null;
+            return win[kind || 'localStorage'] || null;
         } catch (err) {
             return null;
         }

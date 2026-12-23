@@ -152,7 +152,10 @@
 
         #key-bar button {
             flex: 1;
+            min-width: 0;
             height: 40px;
+            padding: 0;
+            white-space: nowrap;
             background: #3a3a3a;
             color: #eee;
             border: 1px solid #4a4a4a;
@@ -174,8 +177,140 @@
             color: #888;
         }
 
+        /* Held for a second it quits Claude (workbench-ui.js); a finger that
+           wobbles must not start to scroll or zoom instead. */
+        #key-bar [data-key="ctrl-c"] {
+            position: relative;
+            overflow: hidden;
+            isolation: isolate;
+            touch-action: none;
+        }
+
+        #key-bar [data-key="ctrl-c"].key-holding {
+            background: #3a3a3a;
+            color: #fff;
+        }
+
+        /* Fills up while held. It starts late, so a tap does not flicker. */
+        #key-bar [data-key="ctrl-c"]::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            z-index: -1; /* behind the label */
+            background: #c9302c;
+            transform: scaleX(0);
+            transform-origin: left;
+        }
+
+        #key-bar [data-key="ctrl-c"].key-holding::before {
+            transform: scaleX(1);
+            transition: transform 850ms linear 150ms;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            #key-bar [data-key="ctrl-c"].key-holding::before {
+                transition: transform 0s 150ms;
+            }
+        }
+
+        #compose-toggle[aria-expanded="true"] {
+            background: #007acc;
+        }
+
+        /* Text field for phones, above the key bar and on the same devices
+           (compose-field.js). */
+        #compose {
+            display: none;
+            flex-shrink: 0;
+            align-items: flex-end;
+            gap: 6px;
+            padding: 6px 6px 2px;
+            background: #2d2d2d;
+            border-top: 1px solid #3d3d3d;
+        }
+
+        #compose-text {
+            flex: 1;
+            min-width: 0;
+            /* Its height follows the text, see installComposeField(). */
+            height: 40px;
+            padding: 8px 10px;
+            border: 1px solid #4a4a4a;
+            border-radius: 6px;
+            background: #1e1e1e;
+            color: #fff;
+            font-family: inherit;
+            /* Below 16px iOS zooms in when the field gets the focus. */
+            font-size: 16px;
+            line-height: 22px;
+            resize: none;
+        }
+
+        /* Claude Code shows none of its input in a terminal below about seven
+           rows, and compose-field.js has to see the text there. So with the
+           field open the terminal keeps twelve rows (installTextSize() sets how
+           high that is); what does not fit is cut off at the top. */
+        #container.composing #terminal-frame {
+            position: absolute;
+            left: 0;
+            bottom: 0;
+            height: max(100%, var(--terminal-min, 0px));
+        }
+
+        /* A phone on its side with the keyboard open. */
+        #container.composing.no-room #header {
+            display: none;
+        }
+
+        #compose-text:focus {
+            outline: none;
+            border-color: #007acc;
+        }
+
+        #compose-send {
+            flex-shrink: 0;
+            width: 44px;
+            height: 40px;
+            border: none;
+            border-radius: 6px;
+            background: #007acc;
+            color: #fff;
+            font-size: 18px;
+            touch-action: manipulation;
+        }
+
+        #compose-send[aria-disabled="true"] {
+            background: #555;
+            opacity: 0.6;
+        }
+
+        /* A line right above the key bar (and the text field), over the terminal: the size of the
+           terminal must not change for it. */
+        #key-hint {
+            position: absolute;
+            left: 8px;
+            right: 8px;
+            bottom: 8px;
+            z-index: 900;
+            padding: 8px 12px;
+            border-radius: 4px;
+            background: #3d3d3d;
+            color: #fff;
+            font-size: 14px;
+            line-height: 1.35;
+            text-align: center;
+            pointer-events: none;
+        }
+
+        /* Without a text it is not seen, but still there: a status that only
+           appears together with its text is not always read aloud. */
+        #key-hint:empty {
+            padding: 0;
+        }
+
         @media (any-pointer: coarse) {
-            #key-bar {
+            #key-bar,
+            #compose:not([hidden]) {
                 display: flex;
             }
         }
@@ -613,6 +748,10 @@
                 gap: 2px;
                 padding: 0 4px;
             }
+
+            #key-bar button {
+                font-size: 13px;
+            }
         }
     </style>
 </head>
@@ -660,14 +799,22 @@
             <div id="drop-zone">
                 <div id="drop-zone-text">Drop image here to upload</div>
             </div>
+            <div id="key-hint" role="status"></div>
+        </div>
+        <!-- &#xFE0E;: as text. iOS draws colourful emoji otherwise. -->
+        <div id="compose" hidden>
+            <textarea id="compose-text" rows="1" autocapitalize="sentences" autocorrect="on" spellcheck="true"
+                placeholder="Write here, ⬆&#xFE0E; sends it" aria-label="Text for the terminal"></textarea>
+            <button type="button" id="compose-send" aria-label="Send">⬆&#xFE0E;</button>
         </div>
         <div id="key-bar" role="toolbar" aria-label="Terminal keys">
+            <button type="button" tabindex="-1" id="compose-toggle" aria-label="Text field" aria-expanded="false" aria-controls="compose">✎&#xFE0E;</button>
             <button type="button" tabindex="-1" data-key="esc" aria-label="Escape">Esc</button>
             <button type="button" tabindex="-1" data-key="up" aria-label="Arrow up">↑</button>
             <button type="button" tabindex="-1" data-key="down" aria-label="Arrow down">↓</button>
             <button type="button" tabindex="-1" data-key="enter" aria-label="Enter">↵</button>
             <button type="button" tabindex="-1" data-key="shift-tab" aria-label="Shift+Tab">⇧Tab</button>
-            <button type="button" tabindex="-1" data-key="ctrl-c" aria-label="Ctrl+C">^C</button>
+            <button type="button" tabindex="-1" data-key="ctrl-c" aria-label="Ctrl+C, hold to quit Claude">^C</button>
         </div>
     </div>
     <input type="file" id="file-input" accept="image/*">
@@ -715,6 +862,7 @@
     <script src="workbench-ui.js"></script>
     <script src="viewport-fit.js"></script>
     <script src="terminal-text-size.js"></script>
+    <script src="compose-field.js"></script>
     <script>
         let ttydPort = 7681;
         let uploadDir = '/data/images';
@@ -868,13 +1016,156 @@
 
         // Phone key bar (public/workbench-ui.js): the terminal is looked up on
         // every tap, the ttyd frame gets a new one after a reconnect.
-        ClaudeWorkbenchUi.installKeyBar(document.getElementById('key-bar'), () => {
+        function currentTerm() {
             try {
                 return document.getElementById('terminal-frame').contentWindow.term || null;
             } catch {
                 return null;
             }
+        }
+
+        ClaudeWorkbenchUi.installKeyBar(document.getElementById('key-bar'), currentTerm, {
+            onBlocked: () => showKeyHint('Hold ^C to quit Claude')
         });
+
+        // One line above the key bar, for a moment.
+        let keyHintTimer;
+        function showKeyHint(text, ms = 3000) {
+            const hint = document.getElementById('key-hint');
+            clearTimeout(keyHintTimer);
+            hint.textContent = text;
+            keyHintTimer = setTimeout(() => { hint.textContent = ''; }, ms);
+        }
+        // It covers the terminal's last rows, so any tap takes it away.
+        document.addEventListener('pointerdown', () => showKeyHint('', 0));
+
+        // The pencil on the key bar: a text field in which the phone's keyboard
+        // works as in other apps (compose-field.js).
+        function installComposeField() {
+            const { createSender, createMemory, remaining, scrollPositions, restoreScroll } = ClaudeComposeField;
+            const { browserStorage } = ClaudeTerminalTextSize;
+            const container = document.getElementById('container');
+            const row = document.getElementById('compose');
+            const field = document.getElementById('compose-text');
+            const sendBtn = document.getElementById('compose-send');
+            const toggle = document.getElementById('compose-toggle');
+            const memory = createMemory({
+                local: browserStorage(window),
+                session: browserStorage(window, 'sessionStorage')
+            });
+            const send = createSender({
+                getTerm: currentTerm,
+                readScreen: ClaudeComposeField.readScreen,
+                sanitize: ClaudeTerminalClipboard.sanitizeForClipboard,
+                wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+            });
+            const MAX_LINES = 5;
+            const MAX_SHARE = 0.35; // of the panel: with the keyboard open little is left
+            const NO_ROOM = 200;    // px of panel: header, field and keys alone need 150
+
+            // As high as its text.
+            const fitHeight = () => {
+                const shown = row.offsetHeight > 0; // not when closed, or without a touchscreen
+                container.classList.toggle('composing', shown);
+                container.classList.toggle('no-room', container.clientHeight < NO_ROOM);
+                if (!shown) return;
+                const style = getComputedStyle(field);
+                const line = parseFloat(style.lineHeight);
+                field.style.height = 'auto';
+                const frame = field.offsetHeight - field.clientHeight;
+                const one = field.offsetHeight;
+                const most = Math.min(one + (MAX_LINES - 1) * line, container.clientHeight * MAX_SHARE);
+                field.style.height = Math.max(one, Math.min(field.scrollHeight + frame, most)) + 'px';
+            };
+
+            const update = () => {
+                sendBtn.setAttribute('aria-disabled', String(!field.value.trim()));
+                fitHeight();
+            };
+
+            const show = (open) => {
+                row.hidden = !open;
+                toggle.setAttribute('aria-expanded', String(open));
+                fitHeight();
+            };
+
+            // iOS scrolls every window around the field, Home Assistant's too,
+            // and leaves them there. Noted before a tap moves the focus here, and
+            // when it goes, because a closing keyboard scrolls as well; put back
+            // once the keyboard has settled. The panel's height depends on where
+            // those windows are, and scrolling them is no event for it.
+            let beforeFocus = null;
+            const notePositions = () => {
+                if (document.activeElement !== field) beforeFocus = scrollPositions(window);
+            };
+            const putBack = (positions) => setTimeout(() => {
+                restoreScroll(positions);
+                if (fitPanel) fitPanel();
+            }, 350);
+            field.addEventListener('pointerdown', notePositions);
+            field.addEventListener('focus', () => {
+                if (beforeFocus) putBack(beforeFocus);
+                beforeFocus = null;
+            });
+            field.addEventListener('blur', () => putBack(scrollPositions(window)));
+
+            // As on the key bar: a tap leaves the focus, and with it the
+            // keyboard, where it is.
+            for (const button of [toggle, sendBtn]) {
+                button.addEventListener('mousedown', (e) => e.preventDefault());
+            }
+
+            toggle.addEventListener('click', () => {
+                const open = row.hidden;
+                memory.setOpen(open);
+                if (open) {
+                    show(true);
+                    notePositions();
+                    field.focus({ preventScroll: true });
+                    return;
+                }
+                // First, so that the keyboard does not close in between.
+                if (document.activeElement === field) {
+                    const term = currentTerm();
+                    if (term) term.focus();
+                }
+                show(false);
+            });
+
+            const submit = async () => {
+                const text = field.value;
+                const result = await send(text);
+                if (result === 'sent') {
+                    field.value = remaining(field.value, text);
+                    memory.setDraft(field.value);
+                    update();
+                } else if (result === 'not-shown') {
+                    showKeyHint('Not sent: the terminal does not show your text. '
+                        + 'Close the open menu or reconnect, then try again.', 8000);
+                } else if (result === 'no-terminal') {
+                    showKeyHint('Not sent: the terminal is not ready yet.', 5000);
+                }
+            };
+            sendBtn.addEventListener('click', submit);
+            field.addEventListener('keydown', (e) => {
+                // Return makes a new line, as the phone's keyboard shows it.
+                if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.isComposing) return;
+                e.preventDefault();
+                submit();
+            });
+            field.addEventListener('input', () => {
+                memory.setDraft(field.value);
+                update();
+            });
+            // The keyboard and turning the phone change the room there is.
+            new ResizeObserver(fitHeight).observe(container);
+
+            field.value = memory.draft();
+            show(memory.isOpen());
+            update();
+        }
+
+        installComposeField();
 
         // Aa in the header: the terminal's text size in this browser
         // (terminal-text-size.js).
@@ -892,6 +1183,9 @@
             const control = create({
                 storage: browserStorage(window),
                 onChange(size) {
+                    // Twelve rows for the text field; fonts need up to 1.2.
+                    document.getElementById('container').style.setProperty('--terminal-min',
+                        Math.ceil(size * 1.25) * 12 + 'px');
                     value.textContent = size;
                     value.setAttribute('aria-label', `${size} pixels, back to the default size`);
                     // Not `disabled`: such a button swallows the mousedown
@@ -1404,9 +1698,11 @@
 
             ClaudeViewportFit.watch(window, apply);
             apply();
+            return apply;
         }
 
-        trackOnScreenKeyboard();
+        // Fits the panel again; undefined in a browser without visualViewport.
+        const fitPanel = trackOnScreenKeyboard();
 
         // --- One-tap link copy ---
         // What people copy is almost always a login URL, and selecting it by

@@ -348,9 +348,27 @@ The terminal starts directly in your `/config` directory, giving you immediate a
   `/resume`), **⇧Tab** switches the mode (normal, auto, plan), and **^C**
   stops a command in the shell. The on-screen keyboard stays open while you
   tap them.
-- **^C on the key bar** is sent at most once every two seconds: two Ctrl+C in
-  a row quit Claude Code and end the session (your history stays available
-  through `/resume`).
+- **^C on the key bar** is sent at most once every two seconds, so a double tap
+  does not quit Claude.
+- **Hold ^C for a second to quit Claude.** The key fills up, then it sends Ctrl+C
+  twice, and the session picker appears. Your conversation stays available
+  through `/resume`. While Claude works or a menu or question is open, holding
+  only cancels that; hold again to quit. Lift your finger earlier and it is a
+  plain ^C, slide it off the key and nothing is sent. `/exit` works as well.
+- **✎ on the key bar opens a text field** in which your phone's keyboard works as
+  in other apps: autocorrection, capital letters, suggestions, dictation, a full
+  stop from two spaces. Return makes a new line, **⬆** sends the text (with a real
+  keyboard also Ctrl+Enter or Cmd+Enter). Tap ✎ again to close the field, or tap
+  the terminal to type there directly.
+  - Your browser remembers whether the field is open. Unsent text survives a
+    reload, until you close the tab or the app.
+  - **"Not sent: the terminal does not show your text"** means Enter was not
+    pressed, for example because a menu is open that it would have confirmed, or
+    the connection is gone. The text stays in the field. Password prompts show
+    nothing either, so type those into the terminal.
+  - An iPhone turns `--` into a dash and straight quotes into curly ones there.
+    Type shell commands into the terminal instead.
+  - The session picker takes every line as an answer of its own; send it one.
 
 ## Features
 
