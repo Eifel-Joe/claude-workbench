@@ -159,7 +159,7 @@ jobs:
         run: tests/ci-boot-smoke.sh local/claude-workbench:ci
 
       # The browser job stands in for the terminal; here the panel runs with the
-      # image's own ttyd and tmux.
+      # image's own ttyd, tmux and Claude Code.
       - uses: actions/setup-node@v7
         if: matrix.arch == 'amd64'
         with:
@@ -167,7 +167,7 @@ jobs:
           cache: npm
           cache-dependency-path: tests/browser/package-lock.json
 
-      - name: Text size with the real terminal (Chromium, WebKit)
+      - name: Panel with the real terminal and the real Claude Code (Chromium, WebKit)
         if: matrix.arch == 'amd64'
         working-directory: tests/browser
         run: |
